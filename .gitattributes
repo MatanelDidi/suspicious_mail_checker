@@ -1,0 +1,2 @@
+# Keep email fixtures byte-for-byte: line endings are part of the test data.
+*.eml -text

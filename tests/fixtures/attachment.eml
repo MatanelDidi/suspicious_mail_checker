@@ -1,0 +1,30 @@
+From: Accounts <billing@fabrikam-invoices.example>
+To: yossi@fabrikam.example
+Subject: Invoice 2026-118 overdue
+Date: Tue, 22 Dec 2026 10:00:00 +0200
+Message-ID: <att-003@fabrikam-invoices.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="MIX-0003"
+
+--MIX-0003
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 7bit
+
+Please see the attached invoice and pay today.
+
+--MIX-0003
+Content-Type: application/pdf; name="invoice.pdf"
+Content-Disposition: attachment; filename="invoice.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKJSBzeW50aGV0aWMgdGVzdCBmaWxlLCBub3QgYSByZWFsIFBERgolJUVPRgo=
+
+--MIX-0003
+Content-Type: application/vnd.ms-word.document.macroEnabled.12
+Content-Disposition: attachment;
+ filename*=UTF-8''%D7%97%D7%A9%D7%91%D7%95%D7%A0%D7%99%D7%AA.docm
+Content-Transfer-Encoding: base64
+
+UEsDBCBzeW50aGV0aWMgZG9jbSBwbGFjZWhvbGRlciwgbm90IGEgcmVhbCBkb2N1bWVudA==
+
+--MIX-0003--

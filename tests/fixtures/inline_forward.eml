@@ -1,0 +1,38 @@
+From: Yossi Cohen <yossi@fabrikam.example>
+To: checker@fabrikam.example
+Subject: Fwd: Action required: your account is locked
+Date: Mon, 21 Dec 2026 09:35:00 +0200
+Message-ID: <inline-005@fabrikam.example>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="ALT-0005"
+
+--ALT-0005
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 7bit
+
+Is this legit? Looks weird to me.
+
+---------- Forwarded message ---------
+From: Contoso Bank Security <security@c0ntoso-bank.example>
+Date: Mon, Dec 21, 2026 at 8:02 AM
+Subject: Action required: your account is locked
+To: <yossi@fabrikam.example>
+
+
+Dear customer,
+Your account is locked. Verify at http://c0ntoso-bank.example/verify?id=8842 within 24 hours.
+
+--ALT-0005
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 7bit
+
+<div dir="ltr">Is this legit? Looks weird to me.<br><br>
+<div class="gmail_quote">---------- Forwarded message ---------<br>
+From: <strong>Contoso Bank Security</strong> &lt;security@c0ntoso-bank.example&gt;<br>
+Date: Mon, Dec 21, 2026 at 8:02 AM<br>
+Subject: Action required: your account is locked<br>
+To: &lt;yossi@fabrikam.example&gt;<br><br><br>
+<p>Dear customer,</p>
+<p>Your account is locked. <a href="http://c0ntoso-bank.example/verify?id=8842">Verify now</a> within 24 hours.</p>
+</div></div>
+--ALT-0005--

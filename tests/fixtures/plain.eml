@@ -1,0 +1,23 @@
+Return-Path: <dana@contoso.example>
+Received: from mail.contoso.example (mail.contoso.example [192.0.2.10])
+	by mx.fabrikam.example with ESMTPS id 4Q1a2b3c
+	for <yossi@fabrikam.example>; Mon, 21 Dec 2026 09:14:02 +0200
+Authentication-Results: mx.fabrikam.example;
+	spf=pass smtp.mailfrom=contoso.example;
+	dkim=pass header.d=contoso.example;
+	dmarc=pass header.from=contoso.example
+From: Dana Levi <dana@contoso.example>
+To: Yossi Cohen <yossi@fabrikam.example>
+Subject: Lunch on Thursday
+Date: Mon, 21 Dec 2026 09:14:00 +0200
+Message-ID: <plain-001@contoso.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 7bit
+
+Hi Yossi,
+
+Are we still on for lunch on Thursday at 12:30?
+The menu is here: https://intranet.contoso.example/cafeteria/menu.
+
+Dana

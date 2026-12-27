@@ -1,0 +1,38 @@
+Return-Path: <bounce@mailer.example>
+Received: from smtp.mailer.example (smtp.mailer.example [198.51.100.77])
+	by mx.fabrikam.example with ESMTP id 9Zz8y7x6
+	for <yossi@fabrikam.example>; Mon, 21 Dec 2026 08:02:11 +0200
+Authentication-Results: mx.fabrikam.example;
+	spf=softfail smtp.mailfrom=mailer.example;
+	dkim=none;
+	dmarc=fail header.from=c0ntoso-bank.example
+From: Contoso Bank Security <security@c0ntoso-bank.example>
+Reply-To: support@mailbox-help.example
+To: yossi@fabrikam.example
+Subject: Action required: your account is locked
+Date: Mon, 21 Dec 2026 08:02:00 +0200
+Message-ID: <phish-002@mailer.example>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="ALT-0002"
+
+--ALT-0002
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 7bit
+
+Dear customer,
+Your account is locked. Verify at http://c0ntoso-bank.example/verify?id=8842 within 24 hours.
+
+--ALT-0002
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 7bit
+
+<html><body>
+<p>Dear customer,</p>
+<p>We detected unusual sign-in activity. Your account has been <b>locked</b>.</p>
+<p><a href="http://c0ntoso-bank.example/verify?id=8842&amp;s=1">https://www.contoso-bank.example/account</a></p>
+<p>Or <a href="https://short.example/3xYz">click here</a> to restore access.</p>
+<form action="http://collect.c0ntoso-bank.example/post"><input name="pin"></form>
+<img src="http://track.mailer.example/open.gif?u=42" width="1" height="1">
+<p>Contoso Bank &mdash; www.contoso-bank.example</p>
+</body></html>
+--ALT-0002--
