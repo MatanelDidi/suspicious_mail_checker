@@ -1,0 +1,23 @@
+From: Contoso Bank <billing@evil-login.example>
+To: yossi@fabrikam.example
+Subject: Invoice ready
+Date: Fri, 25 Dec 2026 09:00:00 +0200
+Message-ID: <links-010@evil-login.example>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 7bit
+
+<html><body>
+<p>Your invoice is ready. Choose any of the links below.</p>
+<ul>
+<li><a href="http://198.51.100.23/login">Sign in</a></li>
+<li><a href="http://3325256727/invoice">Download invoice</a></li>
+<li><a href="https://contoso-bank.example@evil-login.example/">https://contoso-bank.example</a></li>
+<li><a href="https://xn--cntoso-bank-rnj.example/account">My account</a></li>
+<li><a href="https://contoso-bank.example.secure-login.example/">Secure login</a></li>
+<li><a href="https://contoso-bank-support.example/">Support</a></li>
+<li><a href="https://contosso-bank.example/">Statements</a></li>
+<li><a href="javascript:alert(1)">Open invoice</a></li>
+<li><a href="https://contoso-bank.example/help">Help</a></li>
+</ul>
+</body></html>

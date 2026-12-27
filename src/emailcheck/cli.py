@@ -10,13 +10,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from dataclasses import asdict
 from pathlib import Path
 
 from emailcheck.analyzers.headers import HeaderAnalyzerConfig, analyze_headers
+from emailcheck.analyzers.links import LinksConfig, analyze_links
 from emailcheck.forward import parse_submission
 from emailcheck.intel.dns import DnsResolver, OfflineResolver
+from emailcheck.intel.domain_age import DomainAgeSource, NoDomainAge
+from emailcheck.intel.reputation import UrlReputationSource
 from emailcheck.models import to_dict
 from emailcheck.parser import MAX_EMAIL_BYTES, parse_email
 
@@ -39,7 +43,9 @@ def _build_parser() -> argparse.ArgumentParser:
     analyze_cmd = commands.add_parser("analyze", help="analyze an .eml file and print signals")
     analyze_cmd.add_argument("path", type=Path, help="path to an .eml file")
     analyze_cmd.add_argument(
-        "--offline", action="store_true", help="skip DNS lookups (no network access)"
+        "--offline",
+        action="store_true",
+        help="skip DNS, RDAP and reputation lookups (no network access)",
     )
     analyze_cmd.add_argument("--indent", type=int, default=2, help="JSON indent (default 2)")
     return parser
@@ -72,6 +78,20 @@ def _resolver(offline: bool) -> DnsResolver:
     return DnsPythonResolver()
 
 
+def _link_sources(offline: bool) -> tuple[DomainAgeSource, list[UrlReputationSource]]:
+    if offline:
+        return NoDomainAge(), []
+    from emailcheck.intel.rdap_domain_age import RdapDomainAge
+
+    reputation: list[UrlReputationSource] = []
+    urlhaus_key = os.environ.get("URLHAUS_AUTH_KEY", "")
+    if urlhaus_key:
+        from emailcheck.intel.urlhaus import UrlhausReputation
+
+        reputation.append(UrlhausReputation(urlhaus_key))
+    return RdapDomainAge(), reputation
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     raw = _read_email(args.path)
@@ -88,12 +108,19 @@ def main(argv: list[str] | None = None) -> int:
         headers = analyze_headers(
             submission.original, _resolver(args.offline), HeaderAnalyzerConfig.from_env()
         )
+        domain_age, reputation = _link_sources(args.offline)
+        links = analyze_links(
+            submission.original,
+            domain_age=domain_age,
+            reputation=reputation,
+            config=LinksConfig.from_env(),
+        )
         _write_json(
             {
                 "forward_type": submission.forward_type,
                 "forwarder": to_dict(submission.forwarder) if submission.forwarder else None,
                 "notes": submission.notes,
-                "results": [asdict(headers)],
+                "results": [asdict(headers), asdict(links)],
             },
             args.indent,
         )

@@ -54,18 +54,25 @@ def test_cli_analyze_offline_every_fixture(name, capsysbinary, monkeypatch):
     monkeypatch.setenv("INTERNAL_MAIL_HOSTS", "mx.fabrikam.example")
     code, out = _run(capsysbinary, ["analyze", "--offline", str(FIXTURES_DIR / name)])
     assert code == 0
-    (headers,) = json.loads(out)["results"]
+    headers, links = json.loads(out)["results"]
     assert headers["analyzer"] == "headers"
+    assert links["analyzer"] == "links"
+    assert links["status"] == "analyzed"
     if "inline" in name:
         assert headers["status"] == "not_analyzed"
 
 
 def test_cli_analyze_offline_makes_no_network_calls(capsysbinary, monkeypatch, tmp_path, sandbox):
     monkeypatch.setenv("TRUSTED_AUTHSERV_IDS", "mx.fabrikam.example")
-    code, out = _run(capsysbinary, ["analyze", "--offline", str(FIXTURES_DIR / "display_name_spoof.eml")])
+    monkeypatch.setenv("PROTECTED_DOMAINS", "contoso-bank.example")
+    monkeypatch.setenv("URLHAUS_AUTH_KEY", "must-not-be-used-offline")
+    code, out = _run(capsysbinary, ["analyze", "--offline", str(FIXTURES_DIR / "link_tricks.eml")])
     assert code == 0
-    names = {s["name"] for s in json.loads(out)["results"][0]["signals"]}
-    assert {"dmarc_pass", "display_name_address_mismatch", "dns_lookup_failed"} <= names
+    headers, links = json.loads(out)["results"]
+    assert "auth_results_missing" in {s["name"] for s in headers["signals"]}
+    link_names = {s["name"] for s in links["signals"]}
+    assert {"url_userinfo", "url_lookalike_homoglyph"} <= link_names
+    assert "url_domain_new" not in link_names  # no RDAP offline
 
 
 def test_cli_as_module_subprocess():

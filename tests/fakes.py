@@ -5,7 +5,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from datetime import datetime, timezone
+
 from emailcheck.intel.dns import TxtAnswer
+from emailcheck.intel.domain_age import DomainAgeAnswer
+from emailcheck.intel.reputation import ReputationAnswer
 
 DNS_RECORDS_FILE = Path(__file__).parent / "fixtures" / "dns_records.json"
 
@@ -33,3 +37,38 @@ class FakeResolver:
             records=tuple(entry.get("records", ())),
             error=entry.get("error"),
         )
+
+
+class FakeDomainAge:
+    """Registration dates by domain. Unknown domains fail the test."""
+
+    def __init__(self, registered: dict[str, str | None]) -> None:
+        # value: ISO date, or None for "not_found"
+        self._registered = registered
+        self.queries: list[str] = []
+
+    def registration_date(self, domain: str) -> DomainAgeAnswer:
+        self.queries.append(domain)
+        if domain not in self._registered:
+            raise AssertionError(f"unexpected domain age lookup: {domain}")
+        value = self._registered[domain]
+        if value is None:
+            return DomainAgeAnswer(status="not_found")
+        return DomainAgeAnswer(
+            status="ok", registered=datetime.fromisoformat(value).replace(tzinfo=timezone.utc)
+        )
+
+
+class FakeReputation:
+    """Lists the given URLs as malicious; everything else is clean."""
+
+    def __init__(self, malicious: dict[str, str], name: str = "FakeList") -> None:
+        self.name = name
+        self._malicious = malicious
+        self.queries: list[str] = []
+
+    def check_url(self, url: str) -> ReputationAnswer:
+        self.queries.append(url)
+        if url in self._malicious:
+            return ReputationAnswer(status="malicious", detail=self._malicious[url])
+        return ReputationAnswer(status="clean")

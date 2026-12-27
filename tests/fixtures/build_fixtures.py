@@ -348,6 +348,39 @@ We noticed a new sign-in. If this was not you, secure your account:
 https://notify-secure.example/secure
 """
 
+# --- 10. URL tricks ---------------------------------------------------------
+# "cоntoso-bank" below has a CYRILLIC "о" (U+043E) as its second letter.
+CYRILLIC_LOOKALIKE = "c\u043entoso-bank.example".encode("idna").decode("ascii")
+
+LINK_TRICKS_HTML = f"""\
+<html><body>
+<p>Your invoice is ready. Choose any of the links below.</p>
+<ul>
+<li><a href="http://198.51.100.23/login">Sign in</a></li>
+<li><a href="http://3325256727/invoice">Download invoice</a></li>
+<li><a href="https://contoso-bank.example@evil-login.example/">https://contoso-bank.example</a></li>
+<li><a href="https://{CYRILLIC_LOOKALIKE}/account">My account</a></li>
+<li><a href="https://contoso-bank.example.secure-login.example/">Secure login</a></li>
+<li><a href="https://contoso-bank-support.example/">Support</a></li>
+<li><a href="https://contosso-bank.example/">Statements</a></li>
+<li><a href="javascript:alert(1)">Open invoice</a></li>
+<li><a href="https://contoso-bank.example/help">Help</a></li>
+</ul>
+</body></html>"""
+
+LINK_TRICKS = f"""
+From: Contoso Bank <billing@evil-login.example>
+To: yossi@fabrikam.example
+Subject: Invoice ready
+Date: Fri, 25 Dec 2026 09:00:00 +0200
+Message-ID: <links-010@evil-login.example>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 7bit
+
+{LINK_TRICKS_HTML}
+"""
+
 FIXTURES = {
     "plain.eml": PLAIN,
     "html_links.eml": HTML_LINKS,
@@ -358,6 +391,7 @@ FIXTURES = {
     "hebrew_inline_forward.eml": HEBREW_INLINE_FORWARD,
     "no_auth.eml": NO_AUTH,
     "display_name_spoof.eml": DISPLAY_NAME_SPOOF,
+    "link_tricks.eml": LINK_TRICKS,
 }
 
 if __name__ == "__main__":

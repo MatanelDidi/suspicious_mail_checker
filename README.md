@@ -9,7 +9,7 @@ analyzes it and replies with a reasoned verdict in Hebrew:
 It never says "safe": an email sent from a real but compromised account
 passes every technical check.
 
-> Status: **phase 2 of the roadmap** (parser + headers and authentication analyzer).
+> Status: **phase 3 of the roadmap** (parser, headers and authentication analyzer, links and domains analyzer).
 
 ## Pipeline
 
@@ -92,6 +92,42 @@ Things worth knowing:
 - **Organizational domain** (`mail.bank.co.il` → `bank.co.il`) is an
   approximation without the Public Suffix List; see `analyzers/domains.py`.
 
+## Phase 3: links and domains analyzer
+
+`analyze_links(email, domain_age=..., reputation=[...], config=...)` never
+opens a link. It works from the URL strings, plus outside sources that are
+asked about a domain or URL (never the site itself).
+
+| Check | Example signals |
+|---|---|
+| Link text vs. real destination | `link_text_mismatch` (shows `contoso-bank.example`, goes elsewhere) |
+| Deceptive URL structure | `url_ip_host`, `url_ip_obfuscated` (`http://3325256727/`), `url_userinfo` (`https://bank.example@evil.example`), `url_dangerous_scheme` (`javascript:`, `data:`), `url_mixed_scripts`, `url_punycode` |
+| Look-alikes of `PROTECTED_DOMAINS` | `url_lookalike_homoglyph` (`c0ntoso`, Cyrillic `о`), `url_lookalike_typo`, `url_lookalike_brand_in_subdomain`, `url_lookalike_brand_in_name` |
+| Other | `url_shortener`, `form_in_email` |
+| Domain age (RDAP) | `url_domain_new` (< 30 days), `url_domain_recent` (< 90 days) |
+| Reputation lists | `url_known_malicious` |
+
+Design points:
+
+- **URLs are read like a browser reads them**: `\` counts as `/`,
+  `3325256727` and `0xC6.0x33.0x64.0x17` are IP addresses, and the host
+  is what follows the `@`, not what precedes it.
+- **Reports are defanged**: explanations show `hxxp://evil[.]example`, so a
+  reply can never contain a clickable malicious link.
+- **Privacy**: domain age is looked up for the organizational domain only
+  (`evil.example`, never `victim-8842.evil.example`), so a per-victim
+  token does not leave the system. Reputation sources do receive the full
+  URL; that trade-off is documented in `intel/reputation.py`.
+- **Swappable sources**: `DomainAgeSource` (RDAP via rdap.org, stdlib
+  `urllib`) and `UrlReputationSource` (URLhaus) each sit behind an
+  interface in their own file. URLhaus's free tier is fair-use only, which
+  is exactly why it must be replaceable. It is enabled only when
+  `URLHAUS_AUTH_KEY` is set.
+- **Limits**: at most 10 domain-age and 20 reputation lookups per email,
+  so one email with 1000 links cannot flood outside services.
+- Links are analyzed for inline forwards too: unlike headers, links survive
+  in the forwarded body.
+
 ## Usage
 
 Requires Python 3.12+. One runtime dependency: `dnspython`.
@@ -105,6 +141,7 @@ emailcheck parse tests/fixtures/forward_attachment.eml
 emailcheck parse --direct tests/fixtures/html_links.eml   # skip forward detection
 emailcheck analyze tests/fixtures/display_name_spoof.eml  # signals (live DNS)
 emailcheck analyze --offline tests/fixtures/no_auth.eml   # no network at all
+PROTECTED_DOMAINS=contoso-bank.example emailcheck analyze --offline tests/fixtures/link_tricks.eml
 pytest
 ```
 
@@ -155,6 +192,7 @@ ranges, and brands are fictional.
 | `hebrew_inline_forward.eml` | Hebrew Gmail inline forward in `iso-8859-8-i`, RLM marks |
 | `no_auth.eml` | No authentication results, sender domain does not exist, relay without reverse DNS |
 | `display_name_spoof.eml` | All authentication passes, but the display name shows another domain's address |
+| `link_tricks.eml` | IP and decimal-IP links, `user@host` trick, Cyrillic look-alike (punycode), brand in subdomain, typo domain, `javascript:` link |
 
 ## Layout
 
@@ -170,19 +208,26 @@ src/emailcheck/
     auth_results.py  Authentication-Results parsing and trust
     received.py      Received parsing, boundary hop
     domains.py       organizational domain, free mailbox list
+    links.py         the links and domains analyzer
+    url_parts.py     browser-accurate URL splitting, defanging
+    lookalike.py     homoglyphs, typos, brand-in-subdomain
   intel/
     dns.py                 DnsResolver interface
     dnspython_resolver.py  real implementation
+    domain_age.py          DomainAgeSource interface
+    rdap_domain_age.py     RDAP implementation (stdlib)
+    reputation.py          UrlReputationSource interface
+    urlhaus.py             URLhaus implementation (stdlib)
   cli.py       `emailcheck parse`, `emailcheck analyze`
 tests/
-  fakes.py     FakeResolver (recorded DNS answers)
+  fakes.py     FakeResolver, FakeDomainAge, FakeReputation
 ```
 
 ## Roadmap
 
 1. ✅ Skeleton and parser
 2. ✅ Headers and authentication analyzer (SPF / DKIM / DMARC, display-name and Reply-To tricks, relay path)
-3. Links and domains analyzer
+3. ✅ Links and domains analyzer
 4. Attachments analyzer
 5. Content analyzer (model returns structured fields only)
 6. Rule engine → verdict
