@@ -1,0 +1,19 @@
+Return-Path: <bounce@notify-secure.example>
+Received: from relay.notify-secure.example (relay.notify-secure.example [192.0.2.200])
+	by mx.fabrikam.example with ESMTPS id 3Kk2j1h0
+	for <yossi@fabrikam.example>; Thu, 24 Dec 2026 11:20:05 +0200
+Authentication-Results: mx.fabrikam.example;
+	spf=pass smtp.mailfrom=notify-secure.example;
+	dkim=pass header.d=notify-secure.example header.s=s1;
+	dmarc=pass (p=NONE) header.from=notify-secure.example
+From: "security@contoso-bank.example" <alerts@notify-secure.example>
+To: yossi@fabrikam.example
+Subject: New sign-in to your account
+Date: Thu, 24 Dec 2026 11:20:00 +0200
+Message-ID: <spoof-009@notify-secure.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 7bit
+
+We noticed a new sign-in. If this was not you, secure your account:
+https://notify-secure.example/secure

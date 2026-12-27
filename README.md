@@ -7,7 +7,7 @@ analyzes it and replies with a reasoned verdict in Hebrew:
 It never says "safe": an email sent from a real but compromised account
 passes every technical check.
 
-> Status: **phase 1 of the roadmap** (project skeleton + email parser).
+> Status: **phase 2 of the roadmap** (parser + headers and authentication analyzer).
 
 ## Pipeline
 
@@ -57,9 +57,42 @@ Email-specific details handled:
 - Bidi marks (RLM/LRM) that clients insert around Hebrew names in inline forwards
 - Malformed MIME (missing boundaries, bad base64, unknown charsets): best-effort output plus a `defects` list, never a crash
 
+## Phase 2: headers and authentication analyzer
+
+`analyze_headers(email, resolver, config)` returns an `AnalyzerResult` with a
+list of signals: `name`, `severity` (`info` / `low` / `medium` / `high`)
+and a one-line `explanation`. Analyzers never decide the verdict.
+
+| Check | Example signals |
+|---|---|
+| SPF / DKIM / DMARC from `Authentication-Results` | `spf_pass`, `spf_softfail`, `dkim_none`, `dmarc_fail` |
+| The sender domain's DNS | `sender_domain_nxdomain`, `spf_record_missing`, `spf_policy_permissive` (`+all`), `dmarc_record_missing`, `dmarc_policy_none` |
+| Display name | `display_name_address_mismatch`, `display_name_domain_mismatch`, `display_name_bidi_override`, `display_name_invisible_chars` |
+| Reply-To | `reply_to_different_domain`, `reply_to_freemail` |
+| Relay path | `relay_unrelated_to_sender`, `relay_no_reverse_dns`, `received_missing` |
+
+Things worth knowing:
+
+- **Forged headers.** A sender can write `Authentication-Results` and
+  `Received` headers into their own email. Only headers added by our own
+  servers are used (`TRUSTED_AUTHSERV_IDS`, `INTERNAL_MAIL_HOSTS` in `.env`);
+  the rest are ignored and reported as `auth_results_untrusted`.
+- **Passing authentication is not "safe".** `display_name_spoof.eml` passes
+  SPF, DKIM and DMARC for the attacker's own domain, while its display name
+  shows `security@contoso-bank.example`. Both facts are reported.
+- **Inline forwards** return `status: "not_analyzed"` with a reason, and no
+  DNS lookup is made: the original headers are gone, so there is nothing
+  real to check.
+- **DNS** goes through the `DnsResolver` interface (`intel/dns.py`). The
+  real implementation uses [dnspython](https://www.dnspython.org) (the
+  stdlib cannot query TXT records); tests replay `tests/fixtures/dns_records.json`
+  and fail on any unexpected lookup.
+- **Organizational domain** (`mail.bank.co.il` → `bank.co.il`) is an
+  approximation without the Public Suffix List; see `analyzers/domains.py`.
+
 ## Usage
 
-Requires Python 3.12+. No runtime dependencies (standard library only).
+Requires Python 3.12+. One runtime dependency: `dnspython`.
 
 ```bash
 python -m venv .venv
@@ -68,6 +101,8 @@ pip install -e ".[dev]"
 
 emailcheck parse tests/fixtures/forward_attachment.eml
 emailcheck parse --direct tests/fixtures/html_links.eml   # skip forward detection
+emailcheck analyze tests/fixtures/display_name_spoof.eml  # signals (live DNS)
+emailcheck analyze --offline tests/fixtures/no_auth.eml   # no network at all
 pytest
 ```
 
@@ -116,6 +151,8 @@ ranges, and brands are fictional.
 | `inline_forward.eml` | Gmail-style inline forward (text + HTML) |
 | `hebrew.eml` | RTL Hebrew bodies, base64 + Q encoded Hebrew headers |
 | `hebrew_inline_forward.eml` | Hebrew Gmail inline forward in `iso-8859-8-i`, RLM marks |
+| `no_auth.eml` | No authentication results, sender domain does not exist, relay without reverse DNS |
+| `display_name_spoof.eml` | All authentication passes, but the display name shows another domain's address |
 
 ## Layout
 
@@ -125,14 +162,24 @@ src/emailcheck/
   parser.py    MIME → ParsedEmail (no forward logic)
   forward.py   find the original inside a forward (attachment / inline)
   urls.py      URL extraction from text and HTML (strings only)
-  cli.py       `emailcheck parse`
+  signals.py   Signal and AnalyzerResult
+  analyzers/
+    headers.py       the headers and authentication analyzer
+    auth_results.py  Authentication-Results parsing and trust
+    received.py      Received parsing, boundary hop
+    domains.py       organizational domain, free mailbox list
+  intel/
+    dns.py                 DnsResolver interface
+    dnspython_resolver.py  real implementation
+  cli.py       `emailcheck parse`, `emailcheck analyze`
 tests/
+  fakes.py     FakeResolver (recorded DNS answers)
 ```
 
 ## Roadmap
 
 1. ✅ Skeleton and parser
-2. Headers and authentication analyzer (SPF / DKIM / DMARC, display-name and Reply-To tricks, relay path)
+2. ✅ Headers and authentication analyzer (SPF / DKIM / DMARC, display-name and Reply-To tricks, relay path)
 3. Links and domains analyzer
 4. Attachments analyzer
 5. Content analyzer (model returns structured fields only)

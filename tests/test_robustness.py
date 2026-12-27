@@ -81,6 +81,13 @@ def test_display_name_with_bidi_override_is_kept_raw():
     assert parse_email(raw).from_address.display_name == name
 
 
+def test_raw_utf8_headers_rfc6532():
+    raw = 'From: "PAY\u200bPAL שירות" <x@evil.example>\r\nSubject: שלום\r\n\r\nb'.encode()
+    email = parse_email(raw)
+    assert email.from_address.display_name == "PAY\u200bPAL שירות"
+    assert email.subject == "שלום"
+
+
 def test_oversized_input_is_rejected():
     with pytest.raises(ValueError):
         parse_email(b"x" * (MAX_EMAIL_BYTES + 1))

@@ -49,6 +49,25 @@ def _fix_encoded_word_charsets(raw: str) -> str:
     return _ENCODED_WORD_CHARSET_RE.sub(replace, raw) if "=?" in raw else raw
 
 
+_SURROGATE_RE = re.compile("[\udc80-\udcff]")
+
+
+def _unescape_raw_utf8(value: str) -> str:
+    """Recover raw UTF-8 header bytes (RFC 6532) from surrogate escapes.
+
+    The stdlib reads header bytes as ASCII and keeps any 8-bit byte as a
+    lone surrogate ("\\udce2"). Turn those back into real characters, so a
+    hidden U+200B in a display name is seen as U+200B.
+    """
+    if not _SURROGATE_RE.search(value):
+        return value
+    return value.encode("utf-8", errors="surrogateescape").decode("utf-8", errors="replace")
+
+
+def _clean_raw_header(raw: str) -> str:
+    return _fix_encoded_word_charsets(_unescape_raw_utf8(raw))
+
+
 def message_from_bytes(raw: bytes) -> EmailMessage:
     if len(raw) > MAX_EMAIL_BYTES:
         raise ValueError(f"email is {len(raw)} bytes; limit is {MAX_EMAIL_BYTES}")
@@ -208,7 +227,7 @@ def _collect_defects(msg: Message) -> list[str]:
 
 def decode_header_value(name: str, raw: str) -> str:
     """Decode RFC 2047 encoded-words and unfold, without ever raising."""
-    raw = _fix_encoded_word_charsets(raw)
+    raw = _clean_raw_header(raw)
     try:
         return str(policy.default.header_fetch_parse(name, raw))
     except Exception:  # noqa: BLE001
@@ -239,7 +258,7 @@ def header_value(msg: Message, name: str) -> str | None:
 
 def addresses_from_value(value: str, header_name: str = "To") -> list[Address]:
     """Parse an address-list header value (raw or already decoded)."""
-    value = _fix_encoded_word_charsets(value)
+    value = _clean_raw_header(value)
     try:
         header = policy.default.header_fetch_parse(header_name, value)
         parsed = getattr(header, "addresses", None)

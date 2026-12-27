@@ -1,0 +1,17 @@
+{
+  "_comment": "Fake DNS TXT answers for the tests. status: ok | no_records | nxdomain | error. A name missing here makes the test fail, so no lookup goes unnoticed.",
+
+  "contoso.example": {"status": "ok", "records": [
+    "v=spf1 ip4:192.0.2.0/24 include:_spf.mailprovider.example -all",
+    "site-verification=abc123"
+  ]},
+  "_dmarc.contoso.example": {"status": "ok", "records": ["v=DMARC1; p=reject; rua=mailto:dmarc@contoso.example"]},
+
+  "c0ntoso-bank.example": {"status": "ok", "records": ["v=spf1 ip4:203.0.113.5 ~all"]},
+  "_dmarc.c0ntoso-bank.example": {"status": "ok", "records": ["v=DMARC1; p=none"]},
+
+  "globex-payroll.example": {"status": "nxdomain"},
+
+  "notify-secure.example": {"status": "ok", "records": ["v=spf1 +all"]},
+  "_dmarc.notify-secure.example": {"status": "ok", "records": ["v=DMARC1; p=none"]}
+}

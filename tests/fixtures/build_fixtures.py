@@ -301,6 +301,53 @@ Content-Transfer-Encoding: base64
 {b64(HEBREW_INLINE_TEXT.encode("iso-8859-8"))}
 """
 
+# --- 8. no authentication results, unknown relay ---------------------------
+
+NO_AUTH = """
+Return-Path: <payroll@globex-payroll.example>
+Received: from globex-payroll.example (unknown [203.0.113.9])
+\tby mx.fabrikam.example with SMTP id 7Hh6g5f4
+\tfor <yossi@fabrikam.example>; Thu, 24 Dec 2026 06:11:40 +0200
+From: Globex Payroll <payroll@globex-payroll.example>
+To: yossi@fabrikam.example
+Subject: Your December payslip is ready
+Date: Thu, 24 Dec 2026 06:11:38 +0200
+Message-ID: <noauth-008@globex-payroll.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 7bit
+
+Your payslip is ready. Sign in to view it:
+http://globex-payroll.example/payslip
+"""
+
+# --- 9. authentication passes, but the display name lies --------------------
+# The attacker owns notify-secure.example and authenticates it correctly.
+# SPF, DKIM and DMARC all pass: they only prove the email really came from
+# notify-secure.example. The name shown to the reader is the lie.
+
+DISPLAY_NAME_SPOOF = """
+Return-Path: <bounce@notify-secure.example>
+Received: from relay.notify-secure.example (relay.notify-secure.example [192.0.2.200])
+\tby mx.fabrikam.example with ESMTPS id 3Kk2j1h0
+\tfor <yossi@fabrikam.example>; Thu, 24 Dec 2026 11:20:05 +0200
+Authentication-Results: mx.fabrikam.example;
+\tspf=pass smtp.mailfrom=notify-secure.example;
+\tdkim=pass header.d=notify-secure.example header.s=s1;
+\tdmarc=pass (p=NONE) header.from=notify-secure.example
+From: "security@contoso-bank.example" <alerts@notify-secure.example>
+To: yossi@fabrikam.example
+Subject: New sign-in to your account
+Date: Thu, 24 Dec 2026 11:20:00 +0200
+Message-ID: <spoof-009@notify-secure.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 7bit
+
+We noticed a new sign-in. If this was not you, secure your account:
+https://notify-secure.example/secure
+"""
+
 FIXTURES = {
     "plain.eml": PLAIN,
     "html_links.eml": HTML_LINKS,
@@ -309,6 +356,8 @@ FIXTURES = {
     "inline_forward.eml": INLINE_FORWARD,
     "hebrew.eml": HEBREW,
     "hebrew_inline_forward.eml": HEBREW_INLINE_FORWARD,
+    "no_auth.eml": NO_AUTH,
+    "display_name_spoof.eml": DISPLAY_NAME_SPOOF,
 }
 
 if __name__ == "__main__":

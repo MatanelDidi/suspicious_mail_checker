@@ -9,7 +9,9 @@ description = "Analyze forwarded suspicious emails and reply with a reasoned ver
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
-dependencies = []
+# dnspython: the stdlib cannot query TXT records (SPF, DMARC).
+# Checked 2026-12: active (2.9.2, Nov 2026), ISC license, no dependencies.
+dependencies = ["dnspython>=2.7,<3"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

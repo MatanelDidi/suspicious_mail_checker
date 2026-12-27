@@ -1,7 +1,9 @@
 """Command line interface.
 
-    emailcheck parse message.eml           # find the forwarded original
-    emailcheck parse --direct message.eml  # parse the file as-is
+    emailcheck parse message.eml              # find the forwarded original
+    emailcheck parse --direct message.eml     # parse the file as-is
+    emailcheck analyze message.eml            # run the analyzers (uses DNS)
+    emailcheck analyze --offline message.eml  # no network at all
 """
 
 from __future__ import annotations
@@ -9,9 +11,12 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
+from emailcheck.analyzers.headers import HeaderAnalyzerConfig, analyze_headers
 from emailcheck.forward import parse_submission
+from emailcheck.intel.dns import DnsResolver, OfflineResolver
 from emailcheck.models import to_dict
 from emailcheck.parser import MAX_EMAIL_BYTES, parse_email
 
@@ -30,6 +35,13 @@ def _build_parser() -> argparse.ArgumentParser:
         help="treat the file as the suspicious email itself (no forward detection)",
     )
     parse_cmd.add_argument("--indent", type=int, default=2, help="JSON indent (default 2)")
+
+    analyze_cmd = commands.add_parser("analyze", help="analyze an .eml file and print signals")
+    analyze_cmd.add_argument("path", type=Path, help="path to an .eml file")
+    analyze_cmd.add_argument(
+        "--offline", action="store_true", help="skip DNS lookups (no network access)"
+    )
+    analyze_cmd.add_argument("--indent", type=int, default=2, help="JSON indent (default 2)")
     return parser
 
 
@@ -41,21 +53,50 @@ def _write_json(data: object, indent: int) -> None:
     sys.stdout.flush()
 
 
+def _read_email(path: Path) -> bytes | None:
+    try:
+        if path.stat().st_size > MAX_EMAIL_BYTES:
+            print(f"error: {path} is larger than {MAX_EMAIL_BYTES} bytes", file=sys.stderr)
+            return None
+        return path.read_bytes()
+    except OSError as exc:
+        print(f"error: cannot read {path}: {exc.strerror}", file=sys.stderr)
+        return None
+
+
+def _resolver(offline: bool) -> DnsResolver:
+    if offline:
+        return OfflineResolver()
+    from emailcheck.intel.dnspython_resolver import DnsPythonResolver
+
+    return DnsPythonResolver()
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
+    raw = _read_email(args.path)
+    if raw is None:
+        return 2
 
     if args.command == "parse":
-        try:
-            size = args.path.stat().st_size
-            if size > MAX_EMAIL_BYTES:
-                print(f"error: {args.path} is larger than {MAX_EMAIL_BYTES} bytes", file=sys.stderr)
-                return 2
-            raw = args.path.read_bytes()
-        except OSError as exc:
-            print(f"error: cannot read {args.path}: {exc.strerror}", file=sys.stderr)
-            return 2
         result = parse_email(raw) if args.direct else parse_submission(raw)
         _write_json(to_dict(result), args.indent)
+        return 0
+
+    if args.command == "analyze":
+        submission = parse_submission(raw)
+        headers = analyze_headers(
+            submission.original, _resolver(args.offline), HeaderAnalyzerConfig.from_env()
+        )
+        _write_json(
+            {
+                "forward_type": submission.forward_type,
+                "forwarder": to_dict(submission.forwarder) if submission.forwarder else None,
+                "notes": submission.notes,
+                "results": [asdict(headers)],
+            },
+            args.indent,
+        )
         return 0
 
     return 1  # unreachable: argparse enforces a command

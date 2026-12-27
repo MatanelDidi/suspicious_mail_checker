@@ -45,6 +45,29 @@ def test_cli_missing_file(capsys, tmp_path):
     assert "cannot read" in capsys.readouterr().err
 
 
+RAW_SPOOF = load_fixture("display_name_spoof.eml")
+
+
+@pytest.mark.parametrize("name", FIXTURE_NAMES)
+def test_cli_analyze_offline_every_fixture(name, capsysbinary, monkeypatch):
+    monkeypatch.setenv("TRUSTED_AUTHSERV_IDS", "mx.fabrikam.example")
+    monkeypatch.setenv("INTERNAL_MAIL_HOSTS", "mx.fabrikam.example")
+    code, out = _run(capsysbinary, ["analyze", "--offline", str(FIXTURES_DIR / name)])
+    assert code == 0
+    (headers,) = json.loads(out)["results"]
+    assert headers["analyzer"] == "headers"
+    if "inline" in name:
+        assert headers["status"] == "not_analyzed"
+
+
+def test_cli_analyze_offline_makes_no_network_calls(capsysbinary, monkeypatch, tmp_path, sandbox):
+    monkeypatch.setenv("TRUSTED_AUTHSERV_IDS", "mx.fabrikam.example")
+    code, out = _run(capsysbinary, ["analyze", "--offline", str(FIXTURES_DIR / "display_name_spoof.eml")])
+    assert code == 0
+    names = {s["name"] for s in json.loads(out)["results"][0]["signals"]}
+    assert {"dmarc_pass", "display_name_address_mismatch", "dns_lookup_failed"} <= names
+
+
 def test_cli_as_module_subprocess():
     """End to end: `python -m emailcheck parse file.eml`."""
     result = subprocess.run(

@@ -1,0 +1,15 @@
+Return-Path: <payroll@globex-payroll.example>
+Received: from globex-payroll.example (unknown [203.0.113.9])
+	by mx.fabrikam.example with SMTP id 7Hh6g5f4
+	for <yossi@fabrikam.example>; Thu, 24 Dec 2026 06:11:40 +0200
+From: Globex Payroll <payroll@globex-payroll.example>
+To: yossi@fabrikam.example
+Subject: Your December payslip is ready
+Date: Thu, 24 Dec 2026 06:11:38 +0200
+Message-ID: <noauth-008@globex-payroll.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 7bit
+
+Your payslip is ready. Sign in to view it:
+http://globex-payroll.example/payslip
