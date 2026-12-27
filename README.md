@@ -1,5 +1,7 @@
 # Suspicious email checker
 
+[![CI](https://github.com/MatanelDidi/suspicious_mail_checker/actions/workflows/ci.yml/badge.svg)](https://github.com/MatanelDidi/suspicious_mail_checker/actions/workflows/ci.yml)
+
 An employee forwards a suspicious email to a dedicated address. The system
 analyzes it and replies with a reasoned verdict in Hebrew:
 **malicious**, **suspicious**, or **no suspicious signs found**.
