@@ -34,3 +34,29 @@ class OfflineResolver:
 
     def txt(self, name: str) -> TxtAnswer:
         return TxtAnswer(status="error", error="DNS lookups are disabled")
+
+
+class RecordedResolver:
+    """Replays TXT answers recorded in a JSON file (name -> answer).
+
+    For demos: names that were not recorded answer "error", like a failed
+    lookup, instead of reaching the network.
+    """
+
+    def __init__(self, answers: dict[str, dict]) -> None:
+        self._answers = {k.lower(): v for k, v in answers.items() if not k.startswith("_comment")}
+
+    @classmethod
+    def from_file(cls, path) -> RecordedResolver:
+        import json
+        from pathlib import Path
+
+        return cls(json.loads(Path(path).read_text(encoding="utf-8")))
+
+    def txt(self, name: str) -> TxtAnswer:
+        entry = self._answers.get(name.lower())
+        if entry is None:
+            return TxtAnswer(status="error", error="not in the recording")
+        return TxtAnswer(
+            status=entry["status"], records=tuple(entry.get("records", ())), error=entry.get("error")
+        )

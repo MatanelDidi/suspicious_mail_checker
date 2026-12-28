@@ -1,0 +1,4 @@
+{% macro badge(row) -%}
+{% set key = row.verdict if row.status == 'replied' and row.verdict else 'failed' %}
+<span class="badge v-{{ key }}">{{ verdict_label(key) }}</span>
+{%- endmacro %}

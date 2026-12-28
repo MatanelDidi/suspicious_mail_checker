@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}סקירה{% endblock %}
+{% block content %}
+<h1>סקירה</h1>
+<section class="tiles">
+  <div class="tile"><span class="num">{{ data.total }}</span><span>מיילים נבדקו</span></div>
+  {% for level in levels %}
+  <div class="tile t-{{ level }}"><span class="num">{{ data.by_verdict[level] }}</span><span>{{ verdict_label(level) }}</span></div>
+  {% endfor %}
+  <div class="tile"><span class="num">{{ data.partial }}</span><span>ניתוחים חלקיים</span></div>
+  <div class="tile muted"><span class="num">{{ data.rejected }}</span><span>נדחו (שולח לא מורשה, מגבלת קצב)</span></div>
+</section>
+
+<section class="card">
+  <h2>מיילים שנבדקו בכל שבוע (12 שבועות אחרונים)</h2>
+  <div class="legend">
+    {% for level in levels %}<span class="key k-{{ level }}"></span>{{ verdict_label(level) }}{% endfor %}
+    <span class="key k-failed"></span>{{ verdict_label('failed') }}
+  </div>
+  <table class="weeks">
+    <thead><tr><th>שבוע שמתחיל ב-</th><th class="bar-col"></th><th>סה"כ</th>
+      {% for level in levels %}<th>{{ verdict_label(level) }}</th>{% endfor %}
+      <th>לא הושלמו</th><th>חלקיים</th></tr></thead>
+    <tbody>
+    {% for week in data.weeks %}
+      <tr>
+        <td>{{ week.start.strftime('%d/%m/%Y') }}</td>
+        <td class="bar-col">
+          <svg class="bar" viewBox="0 0 1000 20" preserveAspectRatio="none" role="img" aria-label="{{ week.total }}">
+            {% set ns = namespace(x=1000) %}
+            {% for level in levels %}
+              {% set w = (week.counts[level] * 1000 / peak) | round(1) %}
+              {% if w > 0 %}<rect class="k-{{ level }}" x="{{ ns.x - w }}" y="0" width="{{ w }}" height="20"></rect>{% endif %}
+              {% set ns.x = ns.x - w %}
+            {% endfor %}
+            {% set w = (week.failed * 1000 / peak) | round(1) %}
+            {% if w > 0 %}<rect class="k-failed" x="{{ ns.x - w }}" y="0" width="{{ w }}" height="20"></rect>{% endif %}
+          </svg>
+        </td>
+        <td>{{ week.total }}</td>
+        {% for level in levels %}<td>{{ week.counts[level] }}</td>{% endfor %}
+        <td>{{ week.failed }}</td>
+        <td>{{ week.partial }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="note">ניתוח חלקי: חלק מהבדיקות לא היה אפשרי, בדרך כלל כי המייל הועבר כטקסט ולא כקובץ מצורף, ולכן כותרות השולח המקוריות לא היו זמינות.</p>
+</section>
+{% endblock %}

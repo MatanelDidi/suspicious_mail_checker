@@ -9,7 +9,7 @@ analyzes it and replies with a reasoned verdict in Hebrew:
 It never says "safe": an email sent from a real but compromised account
 passes every technical check.
 
-> Status: **all 7 roadmap phases done**: parser, four analyzers, the rule engine, and a mailbox service that replies in Hebrew.
+> Status: **phase 8 of 9**: parser, four analyzers, the rule engine, a mailbox service that replies in Hebrew, and a read-only manager dashboard.
 
 ## Pipeline
 
@@ -294,6 +294,105 @@ interfaces (`Mailbox`, `MailSender`) so the tests run with fakes. The IMAP
 client checks a message's size before downloading it and reads it with
 `BODY.PEEK[]`, so a crash never marks a message as read.
 
+## Phase 8: manager dashboard
+
+A small read-only web dashboard over the results database, in Hebrew and
+right-to-left: an overview (emails checked per week by verdict, how many
+analyses were partial), a filterable list of checked emails, and a detail
+page with the signals that fired and the reply that was sent.
+
+Flask renders the pages on the server; there is no JavaScript at all.
+
+**Everything on screen comes from hostile emails**, so the dashboard has
+three layers against stored XSS:
+
+1. Jinja2 escapes every value. No template uses `|safe` (a test fails if
+   one does).
+2. Text is also cleaned before display: direction-control characters
+   removed, links defanged (`hxxp://evil[.]example`) and never made
+   clickable. Email HTML is never rendered (it is not even stored), and
+   attachments appear only as names in signal explanations.
+3. A `Content-Security-Policy` of `default-src 'none'` with no `script-src`:
+   even if escaping failed somewhere, the browser would run no script.
+
+A test runs an email whose subject, sender and body carry `<script>`,
+`<img onerror>` and `javascript:` links through the real service path and
+checks that the list and detail pages show them as inert text.
+
+**Logins.** No self-registration: an administrator creates accounts with
+`emailcheck dashboard-user NAME`.
+- Passwords are stored only as `hashlib.scrypt` hashes (OWASP parameters,
+  random salt per password, constant-time comparison).
+- Sessions live in the dashboard's own database, which keeps only a SHA-256
+  of each token. The cookie is `__Host-`, `HttpOnly`, `Secure` and
+  `SameSite=Strict`; sessions last 8 hours and logout ends them on the
+  server. Forms carry CSRF tokens.
+- Failed logins are limited per username (5) and per client address (20)
+  per 15 minutes. A wrong password and an unknown user get the same answer.
+
+**Read-only.** The results database is opened with SQLite's `mode=ro` (and
+mounted read-only in Compose); the only writes are logins and sessions, in
+a separate file. The mailbox service stores what the pages need: subject,
+claimed sender and the reply text are purged with the rest of the content
+after 30 days, while the partial flag and caveat ids are kept for the
+overview.
+
+### Run it locally
+
+```bash
+pip install -e ".[dashboard]"
+emailcheck demo-data tests/fixtures --database data/demo.sqlite3   # offline demo data
+emailcheck dashboard-user manager                                  # asks for a password
+DATABASE_PATH=data/demo.sqlite3 emailcheck dashboard               # http://127.0.0.1:8080/
+```
+
+On Windows PowerShell, set the variable first: `$env:DATABASE_PATH = "data/demo.sqlite3"`.
+`demo-data` runs every fixture, plus one email full of script tags, through
+the real service path with recorded DNS answers and no network.
+
+### Deploy behind a reverse proxy with TLS
+
+The dashboard listens on the loopback address only: `emailcheck dashboard`
+binds `127.0.0.1`, and Compose publishes the container on
+`127.0.0.1:8080`. Never publish port 8080 to the network; put a TLS reverse
+proxy in front instead. With [Caddy](https://caddyserver.com/) on the same
+host (it gets and renews a certificate by itself):
+
+```
+dashboard.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+Or nginx with a certificate you already have:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name dashboard.example.com;
+    ssl_certificate     /etc/ssl/dashboard.crt;
+    ssl_certificate_key /etc/ssl/dashboard.key;
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+}
+```
+
+Then set `DASHBOARD_BEHIND_PROXY=true`, so the login limit counts real
+client addresses from `X-Forwarded-For`. Leave it `false` without a proxy:
+clients could otherwise forge that header. Restricting the proxy to the
+office network or a VPN is a good extra step.
+
+With Compose:
+
+```bash
+docker compose up -d --build                        # mailbox service + dashboard
+docker compose run --rm dashboard-user manager      # create a login
+```
+
 ## Usage
 
 Requires Python 3.12+. Runtime dependencies: `dnspython`, and `anthropic`
@@ -422,6 +521,12 @@ src/emailcheck/
     content_model.py       ContentModel interface, answer schema, validation
     claude_content.py      Claude implementation (Anthropic SDK)
   pipeline.py  the four analyzers + verdict, sources chosen from the environment
+  dashboard/
+    app.py     Flask app: login, pages, security headers
+    auth.py    accounts (scrypt), server-side sessions, login rate limit
+    data.py    read-only queries over the results database
+    demo.py    demo data from .eml files through the real service path
+    templates/ Hebrew RTL pages (Jinja2, autoescaped)
   service/
     config.py  settings from the environment and .env
     gate.py    who may submit: allow-list, sender authentication, loops, rate limit
@@ -430,7 +535,7 @@ src/emailcheck/
     reply.py   the Hebrew reply (plain text + RTL HTML)
     mail.py    Mailbox (IMAP) and MailSender (SMTP) interfaces and clients
     runner.py  the loop: fetch, gate, analyze, reply, store, purge
-  cli.py       `emailcheck parse | analyze | serve | purge | stats`
+  cli.py       `emailcheck parse | analyze | serve | purge | stats | dashboard | dashboard-user | demo-data`
 tests/
   fakes.py     FakeResolver, FakeDomainAge, FakeReputation, FakeFileReputation, FakeContentModel
 ```
@@ -444,3 +549,5 @@ tests/
 5. ✅ Content analyzer (code checks + a model that returns structured fields only)
 6. ✅ Rule engine → verdict
 7. ✅ Ingest (IMAP, allow-list, sender authentication, rate limit), Hebrew reply (SMTP), storage and 30-day retention
+8. ✅ Read-only manager dashboard (Hebrew, RTL, login, XSS-safe)
+9. Report button in the mail client (full original headers)

@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% from "_verdict.html" import badge %}
+{% block title %}פרטי מייל{% endblock %}
+{% block content %}
+{% set row = detail.row %}
+<p><a href="{{ url_for('emails') }}">חזרה לרשימה</a></p>
+<h1>{{ badge(row) }}{% if row.partial %} <span class="tag">ניתוח חלקי</span>{% endif %}</h1>
+
+<section class="card">
+  <dl class="facts">
+    <dt>התקבל</dt><dd>{{ row.received_at.strftime('%d/%m/%Y %H:%M') }} (UTC)</dd>
+    <dt>עובד מדווח</dt><dd><bdi dir="ltr">{{ address(row.forwarder, 120) }}</bdi></dd>
+    <dt>אופן ההעברה</dt><dd>{{ forward_label(detail.forward_type) }}</dd>
+    {% if row.purged %}
+    <dt>תוכן</dt><dd class="muted">השולח, הנושא, ההסברים והתשובה נמחקו לפי מדיניות השמירה. נשארו רק פסק הדין, הכללים ושמות הסימנים.</dd>
+    {% else %}
+    <dt>שולח מוצהר</dt><dd><bdi dir="ltr">{{ address(row.claimed_sender, 200) }}</bdi></dd>
+    <dt>נושא</dt><dd><bdi>{{ clean(row.subject, 300) or '(ללא נושא)' }}</bdi></dd>
+    {% endif %}
+  </dl>
+</section>
+
+{% if detail.rules %}
+<section class="card">
+  <h2>למה</h2>
+  <ul>{% for rule in detail.rules %}<li>{{ rule_text(rule) }} <code dir="ltr">{{ rule }}</code></li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+{% if detail.caveats %}
+<section class="card">
+  <h2>מה לא נבדק</h2>
+  <ul>{% for caveat in detail.caveats %}<li>{{ caveat_text(caveat) }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>סימנים שנמצאו</h2>
+  {% if detail.signals %}
+  <table class="list">
+    <thead><tr><th>חומרה</th><th>בדיקה</th><th>סימן</th><th>הסבר טכני</th></tr></thead>
+    <tbody>
+    {% for s in detail.signals %}
+      <tr class="sev-{{ s.severity }}">
+        <td>{{ severity_label(s.severity) }}</td>
+        <td>{{ analyzer_label(s.analyzer) }}</td>
+        <td>{{ signal_text(s.name) }} <code dir="ltr">{{ s.name }}</code></td>
+        <td>{% if s.explanation %}<bdi dir="ltr" class="explain">{{ clean(s.explanation, 400) }}</bdi>{% else %}<span class="muted">—</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>לא נמצאו סימנים.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>התשובה שנשלחה לעובד</h2>
+  {% if detail.reply_text %}
+  <pre class="reply">{{ detail.reply_text }}</pre>
+  {% elif row.purged %}
+  <p class="muted">נמחקה לפי מדיניות השמירה.</p>
+  {% else %}
+  <p class="muted">לא נשמרה (מייל שנבדק לפני שהתשובות התחילו להישמר).</p>
+  {% endif %}
+</section>
+{% endblock %}

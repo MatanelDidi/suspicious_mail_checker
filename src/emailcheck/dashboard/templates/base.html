@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>{% block title %}{% endblock %} · בודק המיילים החשודים</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="top">
+    <span class="brand">בודק המיילים החשודים</span>
+    {% if session %}
+    <nav>
+      <a href="{{ url_for('overview') }}">סקירה</a>
+      <a href="{{ url_for('emails') }}">מיילים שנבדקו</a>
+    </nav>
+    <form method="post" action="{{ url_for('logout') }}" class="logout">
+      <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+      <span class="user"><bdi>{{ session.username }}</bdi></span>
+      <button type="submit">יציאה</button>
+    </form>
+    {% endif %}
+  </header>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

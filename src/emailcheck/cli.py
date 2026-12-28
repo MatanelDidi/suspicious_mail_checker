@@ -7,6 +7,9 @@
     emailcheck serve [--once]                 # run the mailbox service
     emailcheck purge                          # apply content retention now
     emailcheck stats                          # counts for measurement
+    emailcheck dashboard-user NAME            # create a dashboard login
+    emailcheck dashboard                      # run the dashboard on 127.0.0.1
+    emailcheck demo-data DIR --database PATH  # fill a demo database from .eml files
 
 With CONTENT_MODEL=claude, analyze also sends the email's subject and
 visible text to Claude (never with --offline).
@@ -64,6 +67,21 @@ def _build_parser() -> argparse.ArgumentParser:
         )
         if name == "serve":
             cmd.add_argument("--once", action="store_true", help="one pass, then exit")
+
+    user_cmd = commands.add_parser("dashboard-user", help="create a dashboard login or reset its password")
+    user_cmd.add_argument("username")
+    user_cmd.add_argument(
+        "--password-stdin", action="store_true", help="read the password from stdin (for scripts)"
+    )
+    user_cmd.add_argument("--env-file", type=Path, default=Path(".env"))
+
+    dash_cmd = commands.add_parser("dashboard", help="run the dashboard locally (127.0.0.1 only)")
+    dash_cmd.add_argument("--port", type=int, default=8080)
+    dash_cmd.add_argument("--env-file", type=Path, default=Path(".env"))
+
+    demo_cmd = commands.add_parser("demo-data", help="fill a database from .eml files, offline")
+    demo_cmd.add_argument("directory", type=Path, help="folder of .eml files, e.g. tests/fixtures")
+    demo_cmd.add_argument("--database", type=Path, required=True, help="new database file")
     return parser
 
 
@@ -149,10 +167,63 @@ def _service(args: argparse.Namespace) -> int:
     return 0
 
 
+def _dashboard(args: argparse.Namespace) -> int:
+    from emailcheck.service.config import load_env_file
+
+    if args.command == "demo-data":
+        from emailcheck.dashboard.demo import load_demo
+        from emailcheck.service.store import Store
+
+        if args.database.exists():
+            print(f"error: {args.database} exists; demo data goes into a new file", file=sys.stderr)
+            return 2
+        for line in load_demo(args.directory, Store(args.database)):
+            print(line)
+        return 0
+
+    load_env_file(args.env_file)
+    auth_path = os.environ.get("DASHBOARD_AUTH_PATH") or "data/dashboard.sqlite3"
+
+    if args.command == "dashboard-user":
+        import getpass
+        from datetime import datetime, timezone
+
+        from emailcheck.dashboard.auth import AuthStore
+
+        if args.password_stdin:
+            password = sys.stdin.readline().rstrip("\n")
+        else:
+            password = getpass.getpass("Password: ")
+            if getpass.getpass("Again: ") != password:
+                print("error: passwords do not match", file=sys.stderr)
+                return 2
+        try:
+            AuthStore(auth_path).set_user(args.username, password, datetime.now(timezone.utc))
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        print(f"user {args.username!r} saved in {auth_path}")
+        return 0
+
+    from emailcheck.dashboard.app import create_app
+
+    results_path = os.environ.get("DATABASE_PATH") or "data/results.sqlite3"
+    if not Path(results_path).is_file():
+        print(f"error: results database not found: {results_path}", file=sys.stderr)
+        return 2
+    app = create_app(results_path, auth_path)
+    print(f"dashboard on http://127.0.0.1:{args.port}/ (local only; Ctrl+C to stop)")
+    # Flask's development server, bound to loopback. Docker uses gunicorn.
+    app.run(host="127.0.0.1", port=args.port, debug=False)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     if args.command in {"serve", "purge", "stats"}:
         return _service(args)
+    if args.command in {"dashboard-user", "dashboard", "demo-data"}:
+        return _dashboard(args)
     raw = _read_email(args.path)
     if raw is None:
         return 2

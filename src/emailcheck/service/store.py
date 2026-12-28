@@ -7,6 +7,10 @@ Two kinds of data, kept for different times:
 - Content, deleted after RAW_EMAIL_RETENTION_DAYS: the raw submission and the
   full analysis, whose explanations quote the email.
 
+The dashboard reads this database (read-only); the columns it needs are
+split the same way: subject, claimed sender and the reply text are content
+and are purged; the partial flag and caveat ids are kept.
+
 Rejected submissions (unknown sender, rate limit, ...) are recorded without
 any content: we do not keep mail from people who were not allowed to send it.
 """
@@ -33,11 +37,33 @@ CREATE TABLE IF NOT EXISTS submissions (
     signals         TEXT,               -- JSON: [[name, severity], ...]
     details         TEXT,               -- JSON: full analysis (quotes the email)
     raw             BLOB,               -- the submission as received
-    content_purged_at TEXT
+    content_purged_at TEXT,
+    subject         TEXT,               -- the checked email's subject (content)
+    claimed_sender  TEXT,               -- its From address (content)
+    reply_text      TEXT,               -- the reply sent (quotes the subject)
+    partial         INTEGER,            -- 1 if part of the analysis was not possible
+    caveats         TEXT                -- JSON: caveat ids
 );
 CREATE INDEX IF NOT EXISTS submissions_forwarder_time ON submissions (forwarder, received_at);
 CREATE INDEX IF NOT EXISTS submissions_message_id ON submissions (message_id);
+CREATE INDEX IF NOT EXISTS submissions_time ON submissions (received_at);
 """
+
+# Columns added after the first release, for databases created before them.
+_ADDED_COLUMNS = {
+    "subject": "TEXT",
+    "claimed_sender": "TEXT",
+    "reply_text": "TEXT",
+    "partial": "INTEGER",
+    "caveats": "TEXT",
+}
+
+# Caveat ids that do not mean the analysis was partial.
+_NOT_PARTIAL = {"not_proof_of_safety"}
+
+
+def is_partial(caveat_ids: list[str]) -> bool:
+    return any(c not in _NOT_PARTIAL for c in caveat_ids)
 
 # Statuses that count against the rate limit and the duplicate check.
 _ACCEPTED = ("replied", "failed")
@@ -60,8 +86,38 @@ class Store:
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._db = sqlite3.connect(str(path))
+        self._migrate()
+
+    def _migrate(self) -> None:
+        existing = {r[1] for r in self._db.execute("PRAGMA table_info(submissions)")}
+        if existing:
+            for column, kind in _ADDED_COLUMNS.items():
+                if column not in existing:
+                    self._db.execute(f"ALTER TABLE submissions ADD COLUMN {column} {kind}")
         self._db.executescript(SCHEMA)
+        self._backfill()
         self._db.commit()
+
+    def _backfill(self) -> None:
+        """Fill the new columns from the stored analysis, where it still exists."""
+        rows = self._db.execute(
+            "SELECT id, details FROM submissions WHERE partial IS NULL AND details IS NOT NULL"
+        ).fetchall()
+        for row_id, details in rows:
+            try:
+                data = json.loads(details)
+                caveats = [
+                    c["id"] for c in data["verdict"]["caveats"] if isinstance(c, dict) and "id" in c
+                ]
+                original = data.get("original") or {}
+                sender = (original.get("from") or {}).get("address")
+            except (ValueError, KeyError, TypeError):
+                continue
+            self._db.execute(
+                "UPDATE submissions SET subject = ?, claimed_sender = ?, partial = ?, caveats = ? "
+                "WHERE id = ?",
+                (original.get("subject"), sender, int(is_partial(caveats)), json.dumps(caveats), row_id),
+            )
 
     def close(self) -> None:
         self._db.close()
@@ -110,13 +166,18 @@ class Store:
         rules: list[str] | None = None,
         signals: list[tuple[str, str]] | None = None,
         details: object = None,
+        subject: str | None = None,
+        claimed_sender: str | None = None,
+        reply_text: str | None = None,
+        caveats: list[str] | None = None,
     ) -> int:
         if status not in _ACCEPTED:
             raise ValueError(f"unknown status {status!r}")
         cursor = self._db.execute(
             "INSERT INTO submissions (received_at, status, reason, forwarder, message_id, "
-            "forward_type, verdict, rules, signals, details, raw) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "forward_type, verdict, rules, signals, details, raw, "
+            "subject, claimed_sender, reply_text, partial, caveats) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 _iso(now),
                 status,
@@ -129,6 +190,12 @@ class Store:
                 json.dumps([list(s) for s in signals or []]),
                 json.dumps(details, ensure_ascii=False) if details is not None else None,
                 raw,
+                subject,
+                claimed_sender,
+                reply_text,
+                # A failed analysis is partial by definition.
+                int(status == "failed" or is_partial(caveats or [])),
+                json.dumps(caveats or []),
             ),
         )
         self._db.commit()
@@ -140,8 +207,11 @@ class Store:
         """Delete raw emails and quoted details older than the retention period."""
         cutoff = _iso(now - timedelta(days=retention_days))
         cursor = self._db.execute(
-            "UPDATE submissions SET raw = NULL, details = NULL, content_purged_at = ? "
-            "WHERE received_at < ? AND (raw IS NOT NULL OR details IS NOT NULL)",
+            "UPDATE submissions SET raw = NULL, details = NULL, subject = NULL, "
+            "claimed_sender = NULL, reply_text = NULL, content_purged_at = ? "
+            "WHERE received_at < ? AND content_purged_at IS NULL "
+            "AND (raw IS NOT NULL OR details IS NOT NULL OR subject IS NOT NULL "
+            "OR claimed_sender IS NOT NULL OR reply_text IS NOT NULL)",
             (_iso(now), cutoff),
         )
         self._db.commit()

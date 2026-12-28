@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "_verdict.html" import badge %}
+{% block title %}מיילים שנבדקו{% endblock %}
+{% block content %}
+<h1>מיילים שנבדקו</h1>
+<form method="get" class="filters card">
+  <label>פסק דין
+    <select name="verdict">
+      <option value="">הכול</option>
+      {% for level in levels %}<option value="{{ level }}" {% if filters.verdict == level %}selected{% endif %}>{{ verdict_label(level) }}</option>{% endfor %}
+      <option value="failed" {% if filters.verdict == 'failed' %}selected{% endif %}>{{ verdict_label('failed') }}</option>
+    </select>
+  </label>
+  <label>מתאריך <input type="date" name="from" value="{{ filters['from'] }}"></label>
+  <label>עד תאריך <input type="date" name="to" value="{{ filters['to'] }}"></label>
+  <button type="submit">סינון</button>
+</form>
+
+{% if rows %}
+<table class="list">
+  <thead><tr><th>תאריך</th><th>עובד מדווח</th><th>שולח מוצהר</th><th>נושא</th><th>פסק דין</th><th></th></tr></thead>
+  <tbody>
+  {% for row in rows %}
+    <tr>
+      <td class="when">{{ row.received_at.strftime('%d/%m/%Y %H:%M') }}</td>
+      <td><bdi dir="ltr">{{ address(row.forwarder, 80) }}</bdi></td>
+      <td>{% if row.purged %}<span class="muted">נמחק לפי מדיניות השמירה</span>{% else %}<bdi dir="ltr">{{ address(row.claimed_sender, 80) }}</bdi>{% endif %}</td>
+      <td>{% if row.purged %}<span class="muted">נמחק לפי מדיניות השמירה</span>{% else %}<bdi>{{ clean(row.subject, 100) or '(ללא נושא)' }}</bdi>{% endif %}</td>
+      <td>{{ badge(row) }}{% if row.partial %} <span class="tag">חלקי</span>{% endif %}</td>
+      <td><a href="{{ url_for('email', email_id=row.id) }}">פרטים</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<nav class="pages">
+  {% if page > 1 %}<a href="{{ url_for('emails', page=page - 1, **filters) }}">הקודם</a>{% endif %}
+  <span>עמוד {{ page }}</span>
+  {% if has_next %}<a href="{{ url_for('emails', page=page + 1, **filters) }}">הבא</a>{% endif %}
+</nav>
+{% else %}
+<p class="card">לא נמצאו מיילים.</p>
+{% endif %}
+{% endblock %}

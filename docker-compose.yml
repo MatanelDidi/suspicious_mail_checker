@@ -23,5 +23,53 @@ services:
       - no-new-privileges:true
     user: "10001:10001"
 
+  # Read-only manager dashboard. Published on the host's loopback only:
+  # put a TLS reverse proxy in front of it (see README), never expose 8080.
+  #   docker compose run --rm dashboard-user <name>   # create a login
+  dashboard:
+    build: .
+    entrypoint: ["gunicorn"]
+    command:
+      - "--bind=0.0.0.0:8080"   # inside the container; the host side is 127.0.0.1
+      - "--workers=2"
+      - "--access-logfile=-"
+      - "emailcheck.dashboard.app:create_app_from_env()"
+    environment:
+      DATABASE_PATH: /app/data/results.sqlite3
+      DASHBOARD_AUTH_PATH: /app/auth/dashboard.sqlite3
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - checker-data:/app/data:ro       # results: read-only
+      - dashboard-auth:/app/auth        # logins and sessions
+    depends_on:
+      - checker
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    user: "10001:10001"
+
+  # One-off: create a dashboard login (asks for the password).
+  dashboard-user:
+    build: .
+    profiles: ["tools"]
+    entrypoint: ["emailcheck", "dashboard-user"]
+    environment:
+      DASHBOARD_AUTH_PATH: /app/auth/dashboard.sqlite3
+    volumes:
+      - dashboard-auth:/app/auth
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    user: "10001:10001"
+
 volumes:
   checker-data:
+  dashboard-auth:

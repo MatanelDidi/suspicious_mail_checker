@@ -73,7 +73,8 @@ def process_message(
         analysis = analyze(submission.original, sources)
     except Exception:  # noqa: BLE001 - hostile input must never leave the employee without an answer
         log.exception("analysis failed for message from %s", decision.forwarder)
-        sender.send(compose_failure_reply(**reply_args))
+        reply = compose_failure_reply(**reply_args)
+        sender.send(reply)
         store.record_processed(
             now,
             status="failed",
@@ -81,15 +82,16 @@ def process_message(
             forwarder=decision.forwarder,
             message_id=decision.message_id,
             raw=incoming.raw,
+            reply_text=reply.get_body(("plain",)).get_content(),
         )
         return "failed:analysis_error"
 
     verdict = analysis.verdict
-    sender.send(
-        compose_verdict_reply(
-            verdict=verdict, checked_subject=submission.original.subject or "", **reply_args
-        )
+    reply = compose_verdict_reply(
+        verdict=verdict, checked_subject=submission.original.subject or "", **reply_args
     )
+    sender.send(reply)
+    original = submission.original
     store.record_processed(
         now,
         status="replied",
@@ -113,6 +115,10 @@ def process_message(
             },
             "results": [asdict(r) for r in analysis.results],
         },
+        subject=original.subject,
+        claimed_sender=original.from_address.address if original.from_address else None,
+        reply_text=reply.get_body(("plain",)).get_content(),
+        caveats=[c.id for c in verdict.caveats],
     )
     return f"replied:{verdict.level}"
 
