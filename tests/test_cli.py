@@ -54,11 +54,13 @@ def test_cli_analyze_offline_every_fixture(name, capsysbinary, monkeypatch):
     monkeypatch.setenv("INTERNAL_MAIL_HOSTS", "mx.fabrikam.example")
     code, out = _run(capsysbinary, ["analyze", "--offline", str(FIXTURES_DIR / name)])
     assert code == 0
-    headers, links, attachments = json.loads(out)["results"]
+    headers, links, attachments, content = json.loads(out)["results"]
     assert headers["analyzer"] == "headers"
     assert links["analyzer"] == "links"
     assert links["status"] == "analyzed"
     assert attachments["analyzer"] == "attachments"
+    assert content["analyzer"] == "content"
+    assert content["status"] == "analyzed"
     if "inline" in name:
         assert headers["status"] == "not_analyzed"
 
@@ -67,9 +69,11 @@ def test_cli_analyze_offline_makes_no_network_calls(capsysbinary, monkeypatch, t
     monkeypatch.setenv("TRUSTED_AUTHSERV_IDS", "mx.fabrikam.example")
     monkeypatch.setenv("PROTECTED_DOMAINS", "contoso-bank.example")
     monkeypatch.setenv("ABUSECH_AUTH_KEY", "must-not-be-used-offline")
+    monkeypatch.setenv("CONTENT_MODEL", "claude")  # --offline must still skip it
     code, out = _run(capsysbinary, ["analyze", "--offline", str(FIXTURES_DIR / "link_tricks.eml")])
     assert code == 0
-    headers, links, attachments = json.loads(out)["results"]
+    headers, links, attachments, content = json.loads(out)["results"]
+    assert not any(s["name"].startswith("model_") for s in content["signals"])
     assert "auth_results_missing" in {s["name"] for s in headers["signals"]}
     link_names = {s["name"] for s in links["signals"]}
     assert {"url_userinfo", "url_lookalike_homoglyph"} <= link_names
@@ -82,6 +86,31 @@ def test_cli_analyze_attachments_offline(capsysbinary, sandbox):
     assert code == 0
     attachments = json.loads(out)["results"][2]
     assert {"attachment_executable", "attachment_encrypted_archive"} <= {s["name"] for s in attachments["signals"]}
+
+
+def test_cli_analyze_content_offline(capsysbinary, sandbox):
+    code, out = _run(capsysbinary, ["analyze", "--offline", str(FIXTURES_DIR / "prompt_injection.eml")])
+    assert code == 0
+    content = json.loads(out)["results"][3]
+    assert "content_hidden_prompt_injection" in {s["name"] for s in content["signals"]}
+
+
+def test_cli_unknown_content_model_is_an_error(capsys, monkeypatch, sandbox):
+    # Fails before any DNS or other lookup runs.
+    monkeypatch.setenv("CONTENT_MODEL", "some-other-llm")
+    code = main(["analyze", str(FIXTURES_DIR / "plain.eml")])
+    assert code == 2
+    assert "unknown CONTENT_MODEL" in capsys.readouterr().err
+
+
+def test_cli_content_model_without_credentials_is_an_error(capsys, monkeypatch, tmp_path, sandbox):
+    monkeypatch.setenv("CONTENT_MODEL", "claude")
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))  # no `ant` login here
+    code = main(["analyze", str(FIXTURES_DIR / "plain.eml")])
+    assert code == 2
+    assert "no Anthropic credentials" in capsys.readouterr().err
 
 
 def test_cli_as_module_subprocess():

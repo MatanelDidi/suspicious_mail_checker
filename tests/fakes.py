@@ -7,6 +7,7 @@ from pathlib import Path
 
 from datetime import datetime, timezone
 
+from emailcheck.intel.content_model import ContentModelAnswer
 from emailcheck.intel.dns import TxtAnswer
 from emailcheck.intel.domain_age import DomainAgeAnswer
 from emailcheck.intel.file_reputation import FileReputationAnswer
@@ -88,3 +89,17 @@ class FakeFileReputation:
         if sha256 in self._malicious:
             return FileReputationAnswer(status="malicious", detail=self._malicious[sha256])
         return FileReputationAnswer(status="unknown")
+
+
+class FakeContentModel:
+    """Returns a fixed answer and records what it was asked."""
+
+    name = "FakeModel"
+
+    def __init__(self, answer: ContentModelAnswer) -> None:
+        self._answer = answer
+        self.calls: list[tuple[str, str]] = []
+
+    def assess(self, subject: str, body: str) -> ContentModelAnswer:
+        self.calls.append((subject, body))
+        return self._answer

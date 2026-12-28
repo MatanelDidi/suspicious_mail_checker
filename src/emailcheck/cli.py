@@ -4,6 +4,9 @@
     emailcheck parse --direct message.eml     # parse the file as-is
     emailcheck analyze message.eml            # run the analyzers (uses DNS)
     emailcheck analyze --offline message.eml  # no network at all
+
+With CONTENT_MODEL=claude, analyze also sends the email's subject and
+visible text to Claude (never with --offline).
 """
 
 from __future__ import annotations
@@ -16,9 +19,11 @@ from dataclasses import asdict
 from pathlib import Path
 
 from emailcheck.analyzers.attachments import analyze_attachments
+from emailcheck.analyzers.content import analyze_content
 from emailcheck.analyzers.headers import HeaderAnalyzerConfig, analyze_headers
 from emailcheck.analyzers.links import LinksConfig, analyze_links
 from emailcheck.forward import parse_submission
+from emailcheck.intel.content_model import ContentModel
 from emailcheck.intel.dns import DnsResolver, OfflineResolver
 from emailcheck.intel.domain_age import DomainAgeSource, NoDomainAge
 from emailcheck.intel.file_reputation import FileReputationSource
@@ -47,7 +52,7 @@ def _build_parser() -> argparse.ArgumentParser:
     analyze_cmd.add_argument(
         "--offline",
         action="store_true",
-        help="skip DNS, RDAP and reputation lookups (no network access)",
+        help="skip DNS, RDAP, reputation and language-model calls (no network access)",
     )
     analyze_cmd.add_argument("--indent", type=int, default=2, help="JSON indent (default 2)")
     return parser
@@ -103,6 +108,34 @@ def _file_sources(offline: bool) -> list[FileReputationSource]:
     return [MalwareBazaarReputation(abusech_key)]
 
 
+def _content_model(offline: bool) -> ContentModel | None:
+    """The language model, only when explicitly enabled: it sees email text."""
+    provider = os.environ.get("CONTENT_MODEL", "").strip().lower()
+    if offline or not provider:
+        return None
+    if provider == "claude":
+        from emailcheck.intel.claude_content import (
+            DEFAULT_EFFORT,
+            DEFAULT_MODEL,
+            ClaudeContentModel,
+        )
+
+        import anthropic
+
+        try:
+            return ClaudeContentModel(
+                model=os.environ.get("CLAUDE_MODEL") or DEFAULT_MODEL,
+                effort=os.environ.get("CLAUDE_EFFORT") or DEFAULT_EFFORT,
+            )
+        except anthropic.AnthropicError as exc:
+            # Never echo the exception text: it can name credential files.
+            raise ValueError(
+                f"CONTENT_MODEL=claude but no Anthropic credentials were found "
+                f"({type(exc).__name__}); set ANTHROPIC_API_KEY or run `ant auth login`"
+            ) from None
+    raise ValueError(f"unknown CONTENT_MODEL: {provider!r} (supported: claude)")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     raw = _read_email(args.path)
@@ -115,6 +148,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "analyze":
+        # Check the configuration before any lookup runs.
+        try:
+            model = _content_model(args.offline)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
         submission = parse_submission(raw)
         headers = analyze_headers(
             submission.original, _resolver(args.offline), HeaderAnalyzerConfig.from_env()
@@ -127,12 +166,13 @@ def main(argv: list[str] | None = None) -> int:
             config=LinksConfig.from_env(),
         )
         attachments = analyze_attachments(submission.original, reputation=_file_sources(args.offline))
+        content = analyze_content(submission.original, model=model)
         _write_json(
             {
                 "forward_type": submission.forward_type,
                 "forwarder": to_dict(submission.forwarder) if submission.forwarder else None,
                 "notes": submission.notes,
-                "results": [asdict(headers), asdict(links), asdict(attachments)],
+                "results": [asdict(headers), asdict(links), asdict(attachments), asdict(content)],
             },
             args.indent,
         )

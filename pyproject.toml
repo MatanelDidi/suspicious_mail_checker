@@ -11,7 +11,11 @@ requires-python = ">=3.12"
 license = { text = "MIT" }
 # dnspython: the stdlib cannot query TXT records (SPF, DMARC).
 # Checked 2026-12: active (2.9.2, Nov 2026), ISC license, no dependencies.
-dependencies = ["dnspython>=2.7,<3"]
+# anthropic: official SDK for the optional content model (Claude). The stdlib
+# could send the HTTP request, but the SDK gives typed errors, retries and
+# the beta parameters this project uses (structured output, fallback).
+# Checked 2026-12: active (2.25.0, Dec 2026), Apache-2.0, maintained by Anthropic.
+dependencies = ["dnspython>=2.7,<3", "anthropic>=2.25,<3"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
