@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 
 from emailcheck.intel.dns import TxtAnswer
 from emailcheck.intel.domain_age import DomainAgeAnswer
+from emailcheck.intel.file_reputation import FileReputationAnswer
 from emailcheck.intel.reputation import ReputationAnswer
 
 DNS_RECORDS_FILE = Path(__file__).parent / "fixtures" / "dns_records.json"
@@ -72,3 +73,18 @@ class FakeReputation:
         if url in self._malicious:
             return ReputationAnswer(status="malicious", detail=self._malicious[url])
         return ReputationAnswer(status="clean")
+
+
+class FakeFileReputation:
+    """Knows the given SHA-256 hashes as malware; everything else is unknown."""
+
+    def __init__(self, malicious: dict[str, str], name: str = "FakeBazaar") -> None:
+        self.name = name
+        self._malicious = malicious
+        self.queries: list[str] = []
+
+    def check_sha256(self, sha256: str) -> FileReputationAnswer:
+        self.queries.append(sha256)
+        if sha256 in self._malicious:
+            return FileReputationAnswer(status="malicious", detail=self._malicious[sha256])
+        return FileReputationAnswer(status="unknown")

@@ -54,10 +54,11 @@ def test_cli_analyze_offline_every_fixture(name, capsysbinary, monkeypatch):
     monkeypatch.setenv("INTERNAL_MAIL_HOSTS", "mx.fabrikam.example")
     code, out = _run(capsysbinary, ["analyze", "--offline", str(FIXTURES_DIR / name)])
     assert code == 0
-    headers, links = json.loads(out)["results"]
+    headers, links, attachments = json.loads(out)["results"]
     assert headers["analyzer"] == "headers"
     assert links["analyzer"] == "links"
     assert links["status"] == "analyzed"
+    assert attachments["analyzer"] == "attachments"
     if "inline" in name:
         assert headers["status"] == "not_analyzed"
 
@@ -65,14 +66,22 @@ def test_cli_analyze_offline_every_fixture(name, capsysbinary, monkeypatch):
 def test_cli_analyze_offline_makes_no_network_calls(capsysbinary, monkeypatch, tmp_path, sandbox):
     monkeypatch.setenv("TRUSTED_AUTHSERV_IDS", "mx.fabrikam.example")
     monkeypatch.setenv("PROTECTED_DOMAINS", "contoso-bank.example")
-    monkeypatch.setenv("URLHAUS_AUTH_KEY", "must-not-be-used-offline")
+    monkeypatch.setenv("ABUSECH_AUTH_KEY", "must-not-be-used-offline")
     code, out = _run(capsysbinary, ["analyze", "--offline", str(FIXTURES_DIR / "link_tricks.eml")])
     assert code == 0
-    headers, links = json.loads(out)["results"]
+    headers, links, attachments = json.loads(out)["results"]
     assert "auth_results_missing" in {s["name"] for s in headers["signals"]}
     link_names = {s["name"] for s in links["signals"]}
     assert {"url_userinfo", "url_lookalike_homoglyph"} <= link_names
     assert "url_domain_new" not in link_names  # no RDAP offline
+    assert attachments["signals"] == []
+
+
+def test_cli_analyze_attachments_offline(capsysbinary, sandbox):
+    code, out = _run(capsysbinary, ["analyze", "--offline", str(FIXTURES_DIR / "malware_attachments.eml")])
+    assert code == 0
+    attachments = json.loads(out)["results"][2]
+    assert {"attachment_executable", "attachment_encrypted_archive"} <= {s["name"] for s in attachments["signals"]}
 
 
 def test_cli_as_module_subprocess():

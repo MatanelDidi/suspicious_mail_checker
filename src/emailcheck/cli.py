@@ -15,11 +15,13 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
+from emailcheck.analyzers.attachments import analyze_attachments
 from emailcheck.analyzers.headers import HeaderAnalyzerConfig, analyze_headers
 from emailcheck.analyzers.links import LinksConfig, analyze_links
 from emailcheck.forward import parse_submission
 from emailcheck.intel.dns import DnsResolver, OfflineResolver
 from emailcheck.intel.domain_age import DomainAgeSource, NoDomainAge
+from emailcheck.intel.file_reputation import FileReputationSource
 from emailcheck.intel.reputation import UrlReputationSource
 from emailcheck.models import to_dict
 from emailcheck.parser import MAX_EMAIL_BYTES, parse_email
@@ -84,12 +86,21 @@ def _link_sources(offline: bool) -> tuple[DomainAgeSource, list[UrlReputationSou
     from emailcheck.intel.rdap_domain_age import RdapDomainAge
 
     reputation: list[UrlReputationSource] = []
-    urlhaus_key = os.environ.get("URLHAUS_AUTH_KEY", "")
-    if urlhaus_key:
+    abusech_key = os.environ.get("ABUSECH_AUTH_KEY", "")
+    if abusech_key:
         from emailcheck.intel.urlhaus import UrlhausReputation
 
-        reputation.append(UrlhausReputation(urlhaus_key))
+        reputation.append(UrlhausReputation(abusech_key))
     return RdapDomainAge(), reputation
+
+
+def _file_sources(offline: bool) -> list[FileReputationSource]:
+    abusech_key = os.environ.get("ABUSECH_AUTH_KEY", "")
+    if offline or not abusech_key:
+        return []
+    from emailcheck.intel.malwarebazaar import MalwareBazaarReputation
+
+    return [MalwareBazaarReputation(abusech_key)]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -115,12 +126,13 @@ def main(argv: list[str] | None = None) -> int:
             reputation=reputation,
             config=LinksConfig.from_env(),
         )
+        attachments = analyze_attachments(submission.original, reputation=_file_sources(args.offline))
         _write_json(
             {
                 "forward_type": submission.forward_type,
                 "forwarder": to_dict(submission.forwarder) if submission.forwarder else None,
                 "notes": submission.notes,
-                "results": [asdict(headers), asdict(links)],
+                "results": [asdict(headers), asdict(links), asdict(attachments)],
             },
             args.indent,
         )

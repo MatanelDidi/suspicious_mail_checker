@@ -184,6 +184,7 @@ def _attachment_info(part: Message) -> Attachment:
         size=len(data),
         sha256=hashlib.sha256(data).hexdigest(),
         disposition=part.get_content_disposition(),
+        content=data,
     )
 
 

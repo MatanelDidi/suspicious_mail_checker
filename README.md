@@ -9,7 +9,7 @@ analyzes it and replies with a reasoned verdict in Hebrew:
 It never says "safe": an email sent from a real but compromised account
 passes every technical check.
 
-> Status: **phase 3 of the roadmap** (parser, headers and authentication analyzer, links and domains analyzer).
+> Status: **phase 4 of the roadmap**: parser and three analyzers (headers and authentication, links and domains, attachments).
 
 ## Pipeline
 
@@ -122,11 +122,41 @@ Design points:
   `urllib`) and `UrlReputationSource` (URLhaus) each sit behind an
   interface in their own file. URLhaus's free tier is fair-use only, which
   is exactly why it must be replaceable. It is enabled only when
-  `URLHAUS_AUTH_KEY` is set.
+  `ABUSECH_AUTH_KEY` is set.
 - **Limits**: at most 10 domain-age and 20 reputation lookups per email,
   so one email with 1000 links cannot flood outside services.
 - Links are analyzed for inline forwards too: unlike headers, links survive
   in the forwarded body.
+
+## Phase 4: attachments analyzer
+
+`analyze_attachments(email, reputation=[...])` never runs, renders,
+decompresses or saves an attachment. It reads the name, the declared type
+and the bytes as data, in memory.
+
+| Check | Example signals |
+|---|---|
+| File name | `attachment_executable` (`.exe`, `.js`, `.lnk`, `.hta`...), `attachment_double_extension` (`invoice.pdf.exe`), `attachment_filename_bidi` (`invoice[RTL]fdp.exe` shows as `invoiceexe.pdf`), `attachment_disk_image`, `attachment_html`, `attachment_onenote` |
+| Real type (magic bytes) vs. name | `attachment_executable_content` (a `.pdf` that is a Windows program), `attachment_type_mismatch` |
+| Archives (ZIP table of contents) | `attachment_archive_dangerous_entry`, `attachment_encrypted_archive` (+ "the email mentions a password"), `attachment_nested_archive`, `attachment_archive_unscanned` (RAR/7z) |
+| Office | `attachment_macro_office` (`.docm`, or a `.docx` that really holds `vbaProject.bin`, or legacy OLE with VBA), `attachment_office_embedded_object` |
+| PDF | `pdf_javascript` (also `/J#61vaScript`), `pdf_launch_action`, `pdf_embedded_file`, `pdf_auto_action`, `pdf_form_submit` |
+| Hash reputation | `attachment_known_malware` (MalwareBazaar) |
+
+Design points:
+
+- **Zip bombs cost nothing**: archives are read from their central
+  directory (names, flags, declared sizes); no member is ever inflated. A
+  test lists a 50 MB entry with `ZipFile.open`/`read` patched to fail.
+- **Only the hash leaves the system**: MalwareBazaar is asked about the
+  SHA-256, never sent the file, which may hold the employee's private data.
+  "Unknown" is not "safe": most phishing attachments are new.
+- **File names are shown safely**: direction characters are made visible
+  as `[RTL]`, so a report cannot be visually reversed.
+- **Known limitation**: PDF names inside compressed object streams are not
+  seen, since finding them would mean decompressing the file.
+- Attachment bytes stay in memory on `Attachment.content`, which is left
+  out of JSON output, equality and `repr`.
 
 ## Usage
 
@@ -142,6 +172,7 @@ emailcheck parse --direct tests/fixtures/html_links.eml   # skip forward detecti
 emailcheck analyze tests/fixtures/display_name_spoof.eml  # signals (live DNS)
 emailcheck analyze --offline tests/fixtures/no_auth.eml   # no network at all
 PROTECTED_DOMAINS=contoso-bank.example emailcheck analyze --offline tests/fixtures/link_tricks.eml
+emailcheck analyze --offline tests/fixtures/malware_attachments.eml
 pytest
 ```
 
@@ -193,6 +224,7 @@ ranges, and brands are fictional.
 | `no_auth.eml` | No authentication results, sender domain does not exist, relay without reverse DNS |
 | `display_name_spoof.eml` | All authentication passes, but the display name shows another domain's address |
 | `link_tricks.eml` | IP and decimal-IP links, `user@host` trick, Cyrillic look-alike (punycode), brand in subdomain, typo domain, `javascript:` link |
+| `malware_attachments.eml` | `.pdf.exe`, RTL-override name, program disguised as PDF, `.lnk` inside ZIP, encrypted ZIP + password in body, `.docx` with macros, PDF with JavaScript, HTML page (inert placeholders) |
 
 ## Layout
 
@@ -211,6 +243,8 @@ src/emailcheck/
     links.py         the links and domains analyzer
     url_parts.py     browser-accurate URL splitting, defanging
     lookalike.py     homoglyphs, typos, brand-in-subdomain
+    attachments.py   the attachments analyzer
+    file_types.py    magic bytes, ZIP listing, OLE/PDF checks
   intel/
     dns.py                 DnsResolver interface
     dnspython_resolver.py  real implementation
@@ -218,9 +252,11 @@ src/emailcheck/
     rdap_domain_age.py     RDAP implementation (stdlib)
     reputation.py          UrlReputationSource interface
     urlhaus.py             URLhaus implementation (stdlib)
+    file_reputation.py     FileReputationSource interface
+    malwarebazaar.py       MalwareBazaar implementation (stdlib)
   cli.py       `emailcheck parse`, `emailcheck analyze`
 tests/
-  fakes.py     FakeResolver, FakeDomainAge, FakeReputation
+  fakes.py     FakeResolver, FakeDomainAge, FakeReputation, FakeFileReputation
 ```
 
 ## Roadmap
@@ -228,7 +264,7 @@ tests/
 1. ✅ Skeleton and parser
 2. ✅ Headers and authentication analyzer (SPF / DKIM / DMARC, display-name and Reply-To tricks, relay path)
 3. ✅ Links and domains analyzer
-4. Attachments analyzer
+4. ✅ Attachments analyzer
 5. Content analyzer (model returns structured fields only)
 6. Rule engine → verdict
 7. Ingest (IMAP, allow-list, rate limit), Hebrew reply (SMTP), storage and 30-day retention

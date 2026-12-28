@@ -31,6 +31,10 @@ class Attachment:
     size: int  # bytes after transfer decoding
     sha256: str
     disposition: str | None  # "attachment", "inline" or None
+    # The decoded bytes, kept in memory for static inspection only: never
+    # executed, rendered, decompressed or written to disk. Left out of
+    # JSON output, equality and repr.
+    content: bytes = field(default=b"", repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -83,6 +87,13 @@ class Submission:
     notes: list[str] = field(default_factory=list)
 
 
+_NOT_SERIALIZED = frozenset({"content"})
+
+
+def _dict_factory(items: list[tuple[str, Any]]) -> dict[str, Any]:
+    return {key: value for key, value in items if key not in _NOT_SERIALIZED}
+
+
 def to_dict(obj: Any) -> dict[str, Any]:
-    """Convert a model to JSON-ready primitives."""
-    return asdict(obj)
+    """Convert a model to JSON-ready primitives (attachment bytes left out)."""
+    return asdict(obj, dict_factory=_dict_factory)

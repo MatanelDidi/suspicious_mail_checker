@@ -2,7 +2,8 @@
 
 Terms: the URLhaus Community API is free under "fair use"; commercial use
 may require abuse.ch's paid API. Every query needs an Auth-Key (free, from
-the abuse.ch authentication portal), read from URLHAUS_AUTH_KEY in .env.
+the abuse.ch authentication portal), read from ABUSECH_AUTH_KEY in .env
+(the same key MalwareBazaar uses).
 
 URLhaus tracks malware distribution URLs, not phishing pages, so a "clean"
 answer means little for credential phishing. It is one source among many.
@@ -30,7 +31,7 @@ class UrlhausReputation:
 
     def __init__(self, auth_key: str, endpoint: str = DEFAULT_ENDPOINT, timeout: float = 5.0) -> None:
         if not auth_key:
-            raise ValueError("URLhaus needs an Auth-Key (URLHAUS_AUTH_KEY)")
+            raise ValueError("URLhaus needs an Auth-Key (ABUSECH_AUTH_KEY)")
         self._auth_key = auth_key
         self._endpoint = endpoint
         self._timeout = timeout
