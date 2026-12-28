@@ -1,0 +1,27 @@
+# The mailbox service. Settings come from .env (copy .env.example).
+#   docker compose up -d --build
+#   docker compose logs -f checker
+#   docker compose run --rm checker stats
+services:
+  checker:
+    build: .
+    command: ["serve"]
+    env_file: .env
+    environment:
+      DATABASE_PATH: /app/data/results.sqlite3
+    volumes:
+      # Only the results database is writable and kept.
+      - checker-data:/app/data
+    restart: unless-stopped
+    # The input is hostile by definition: give the process as little as possible.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    user: "10001:10001"
+
+volumes:
+  checker-data:

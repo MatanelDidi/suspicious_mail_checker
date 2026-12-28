@@ -9,7 +9,7 @@ analyzes it and replies with a reasoned verdict in Hebrew:
 It never says "safe": an email sent from a real but compromised account
 passes every technical check.
 
-> Status: **phase 6 of the roadmap**: parser, all four analyzers, and the rule engine that turns their signals into a verdict.
+> Status: **all 7 roadmap phases done**: parser, four analyzers, the rule engine, and a mailbox service that replies in Hebrew.
 
 ## Pipeline
 
@@ -251,6 +251,49 @@ Verdicts on the fixtures (offline, fake DNS):
 | suspicious | `attachment` (macro file), `display_name_spoof`, `no_auth`, `hebrew`, `hebrew_inline_forward` (prize scam), `inline_forward` |
 | no suspicious signs | `plain` |
 
+## Phase 7: the mailbox service
+
+`emailcheck serve` polls the dedicated mailbox and, for each message:
+
+1. **Gate** ([`service/gate.py`](src/emailcheck/service/gate.py)), before any analysis. Anything
+   rejected is recorded without its content and gets **no reply**: replying
+   to strangers or forged senders would make the service a spam relay.
+   - Automatic mail is dropped (`Auto-Submitted`, `Precedence: bulk`,
+     mailing lists, bounces, `mailer-daemon`, our own address), so two
+     robots can never answer each other forever.
+   - The sender must be on `ALLOWED_SENDERS` (addresses or `@domain`).
+   - **The From address can be forged**, so by default the sender's domain
+     must also be authenticated (DMARC pass, or DKIM pass for the same
+     organization) in an `Authentication-Results` header added by *our*
+     mail server (`TRUSTED_AUTHSERV_IDS`). SPF alone is not enough: it
+     checks the envelope sender, not From.
+   - A Message-ID already answered is dropped, and a rate limit applies per
+     sender and in total. Both are counted from the database, so they hold
+     across restarts.
+2. **Analyze** with the same pipeline as `emailcheck analyze`. If analysis
+   crashes on a hostile email, the employee still gets a "could not check,
+   be careful" reply, never silence.
+3. **Reply in Hebrew** ([`service/reply.py`](src/emailcheck/service/reply.py)): the verdict, what to do now,
+   the reasons and what could not be checked, as plain text and RTL HTML,
+   threaded under the forward and marked `Auto-Submitted: auto-replied`.
+   Every sentence is fixed text from [`service/hebrew.py`](src/emailcheck/service/hebrew.py), chosen by rule id
+   and signal name. Nothing written by the email's author (except its
+   subject, cleaned and defanged) or by the language model reaches the
+   reply. A test checks that every signal and rule has Hebrew text.
+4. **Store** ([`service/store.py`](src/emailcheck/service/store.py), SQLite), then remove the message from the
+   mailbox. If SMTP is down, nothing is recorded and the message stays for
+   the next poll.
+
+**Retention.** Each poll (and `emailcheck purge`) deletes the raw email and
+the full analysis after `RAW_EMAIL_RETENTION_DAYS` (30). What stays is enough
+to measure the system without email content: time, submitter, verdict, rule
+ids, signal names and severities. `emailcheck stats` prints the counts.
+
+IMAP and SMTP use the standard library with verified TLS, behind small
+interfaces (`Mailbox`, `MailSender`) so the tests run with fakes. The IMAP
+client checks a message's size before downloading it and reads it with
+`BODY.PEEK[]`, so a crash never marks a message as read.
+
 ## Usage
 
 Requires Python 3.12+. Runtime dependencies: `dnspython`, and `anthropic`
@@ -289,6 +332,18 @@ With Docker:
 docker build -t emailcheck .
 docker run --rm -v "$PWD/tests/fixtures:/data:ro" emailcheck parse /data/hebrew.eml
 ```
+
+To run the mailbox service, copy `.env.example` to `.env`, fill it in, then:
+
+```bash
+docker compose up -d --build         # polls every POLL_SECONDS
+docker compose logs -f checker
+docker compose run --rm checker stats
+docker compose run --rm checker serve --once   # one pass, for a first test
+```
+
+The container runs as an unprivileged user with a read-only filesystem, no
+Linux capabilities and only the database volume writable.
 
 Example output (trimmed):
 
@@ -366,7 +421,16 @@ src/emailcheck/
     malwarebazaar.py       MalwareBazaar implementation (stdlib)
     content_model.py       ContentModel interface, answer schema, validation
     claude_content.py      Claude implementation (Anthropic SDK)
-  cli.py       `emailcheck parse`, `emailcheck analyze`
+  pipeline.py  the four analyzers + verdict, sources chosen from the environment
+  service/
+    config.py  settings from the environment and .env
+    gate.py    who may submit: allow-list, sender authentication, loops, rate limit
+    store.py   SQLite results, retention
+    hebrew.py  every Hebrew sentence of the reply, by rule / signal / caveat id
+    reply.py   the Hebrew reply (plain text + RTL HTML)
+    mail.py    Mailbox (IMAP) and MailSender (SMTP) interfaces and clients
+    runner.py  the loop: fetch, gate, analyze, reply, store, purge
+  cli.py       `emailcheck parse | analyze | serve | purge | stats`
 tests/
   fakes.py     FakeResolver, FakeDomainAge, FakeReputation, FakeFileReputation, FakeContentModel
 ```
@@ -379,4 +443,4 @@ tests/
 4. ✅ Attachments analyzer
 5. ✅ Content analyzer (code checks + a model that returns structured fields only)
 6. ✅ Rule engine → verdict
-7. Ingest (IMAP, allow-list, rate limit), Hebrew reply (SMTP), storage and 30-day retention
+7. ✅ Ingest (IMAP, allow-list, sender authentication, rate limit), Hebrew reply (SMTP), storage and 30-day retention

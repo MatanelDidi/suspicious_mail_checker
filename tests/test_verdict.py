@@ -210,19 +210,17 @@ def test_reasons_list_supporting_signals_strongest_first():
 
 def test_caveat_when_headers_were_not_checked():
     verdict = decide(results("content_urgency", headers_analyzed=False))
-    assert any("forwarded inline" in c for c in verdict.caveats)
+    assert "headers_not_checked" in {c.id for c in verdict.caveats}
 
 
 def test_caveats_for_failed_lookups_and_model():
     verdict = decide(results("dns_lookup_failed", "model_refused"))
-    text = " ".join(verdict.caveats)
-    assert "DNS lookups failed" in text
-    assert "language model" in text
+    assert {"dns_failed", "model_unavailable"} <= {c.id for c in verdict.caveats}
 
 
 def test_missing_analyzer_is_a_caveat():
     verdict = decide([AnalyzerResult("headers", "analyzed", [])])
-    assert any("links were not analyzed" in c for c in verdict.caveats)
+    assert "links_not_checked" in {c.id for c in verdict.caveats}
 
 
 # --- the whole pipeline, every fixture ----------------------------------------

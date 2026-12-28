@@ -255,36 +255,49 @@ class Reason:
     signals: list[Signal]
 
 
+@dataclass(frozen=True)
+class Caveat:
+    id: str  # stable, so the reply phase can translate it
+    text: str
+
+
 @dataclass
 class Verdict:
     level: Level
     reasons: list[Reason] = field(default_factory=list)
     # What could not be checked, so the reader knows how far to trust this.
-    caveats: list[str] = field(default_factory=list)
+    caveats: list[Caveat] = field(default_factory=list)
 
 
-NOT_PROOF_OF_SAFETY = (
+NOT_PROOF_OF_SAFETY = Caveat(
+    "not_proof_of_safety",
     "No check can prove an email is safe: a message from a real but "
-    "compromised account passes every technical check."
+    "compromised account passes every technical check.",
 )
 
 
-def _caveats(e: Evidence) -> list[str]:
-    caveats: list[str] = []
+def _caveats(e: Evidence) -> list[Caveat]:
+    caveats: list[Caveat] = []
     headers = e.analyzer("headers")
     if headers is None or headers.status == "not_analyzed":
-        caveats.append(
+        caveats.append(Caveat(
+            "headers_not_checked",
             "The sender's headers could not be checked (the email was forwarded "
-            "inline). Forwarding it as an attachment allows a full check."
-        )
+            "inline). Forwarding it as an attachment allows a full check.",
+        ))
     for name in ("links", "attachments", "content"):
         result = e.analyzer(name)
         if result is None or result.status == "not_analyzed":
-            caveats.append(f"The {name} were not analyzed.")
+            caveats.append(Caveat(f"{name}_not_checked", f"The {name} were not analyzed."))
     if e.has("dns_lookup_failed"):
-        caveats.append("Some DNS lookups failed, so sender checks are incomplete.")
+        caveats.append(Caveat(
+            "dns_failed", "Some DNS lookups failed, so sender checks are incomplete."
+        ))
     if e.has("model_refused") or e.has("model_unavailable"):
-        caveats.append("The language model did not assess the content; code checks were used.")
+        caveats.append(Caveat(
+            "model_unavailable",
+            "The language model did not assess the content; code checks were used.",
+        ))
     return caveats
 
 
