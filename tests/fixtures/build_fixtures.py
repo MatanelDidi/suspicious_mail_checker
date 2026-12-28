@@ -405,7 +405,12 @@ def make_zip(entries: dict[str, bytes], encrypted: bool = False) -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
         for name, data in entries.items():
-            archive.writestr(zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0)), data)
+            info = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
+            # ZipInfo records the creating OS (0 on Windows, 3 elsewhere);
+            # pin it so the fixture is byte-identical on every platform.
+            info.create_system = 0
+            info.external_attr = 0
+            archive.writestr(info, data)
     data = bytearray(buffer.getvalue())
     if encrypted:
         for signature, flag_offset in ((b"PK\x03\x04", 6), (b"PK\x01\x02", 8)):
