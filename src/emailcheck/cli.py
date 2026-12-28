@@ -154,8 +154,18 @@ def _service(args: argparse.Namespace) -> int:
         config.smtp_password,
         security=config.smtp_security,
     )
+    reports = None
+    if config.report_queue_path:
+        from emailcheck.report.queue import ReportQueue
+
+        reports = ReportQueue(config.report_queue_path)
     kwargs = dict(
-        config=config, store=store, open_mailbox=open_mailbox, sender=sender, sources=sources
+        config=config,
+        store=store,
+        open_mailbox=open_mailbox,
+        sender=sender,
+        sources=sources,
+        reports=reports,
     )
     if args.once:
         poll_once(**kwargs)

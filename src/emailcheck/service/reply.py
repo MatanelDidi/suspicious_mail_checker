@@ -101,8 +101,10 @@ def compose_verdict_reply(
     in_reply_to: str | None,
     now: datetime,
     security_contact: str = "",
+    via_button: bool = False,
 ) -> EmailMessage:
     headline = hebrew.HEADLINES[verdict.level]
+    action = "שדיווחתם עליה" if via_button else "שהעברתם"
     subject_line = safe_excerpt(checked_subject, limit=80) or "(ללא נושא)"
     caveats = [hebrew.CAVEATS[c.id] for c in verdict.caveats if c.id in hebrew.CAVEATS]
     footer = [hebrew.AUTOMATED_NOTE]
@@ -111,7 +113,7 @@ def compose_verdict_reply(
 
     text, page = _render(
         [
-            (None, ["שלום,", f"בדקנו את ההודעה שהעברתם: \"{subject_line}\"", f"התוצאה: {headline}."]),
+            (None, ["שלום,", f"בדקנו את ההודעה {action}: \"{subject_line}\"", f"התוצאה: {headline}."]),
             ("מה לעשות עכשיו:", hebrew.ADVICE[verdict.level]),
             ("למה:", _reason_items(verdict)),
             ("לתשומת לבכם:", caveats),

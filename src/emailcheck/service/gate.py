@@ -116,6 +116,39 @@ def check_submission(
         msg, normalize(senders[0].domain or ""), config.trusted_authserv_ids
     ):
         return _drop("sender_not_authenticated", forwarder, message_id)
+    return _duplicate_and_rate(forwarder, message_id, config, history, now)
+
+
+def check_report(
+    reporter: str,
+    dedupe_key: str,
+    config: ServiceConfig,
+    history: SubmissionHistory,
+    now: datetime,
+) -> GateDecision:
+    """The same rules for a report from the Outlook button.
+
+    The reporter's identity was proven by an Entra ID token (report/token.py),
+    so there is no Authentication-Results header to check here. Everything
+    else is the mailbox path's rules: allow-list, duplicates, rate limits.
+    The API checked the allow-list too; it is checked again in case
+    ALLOWED_SENDERS changed while the report waited.
+    """
+    reporter = reporter.lower()
+    if reporter == config.reply_from:
+        return _drop("own_address", reporter, dedupe_key)
+    if not is_allowed(reporter, config.allowed_senders):
+        return _drop("sender_not_allowed", reporter, dedupe_key)
+    return _duplicate_and_rate(reporter, dedupe_key, config, history, now)
+
+
+def _duplicate_and_rate(
+    forwarder: str,
+    message_id: str | None,
+    config: ServiceConfig,
+    history: SubmissionHistory,
+    now: datetime,
+) -> GateDecision:
     if message_id and history.seen_message_id(message_id):
         return _drop("duplicate", forwarder, message_id)
 

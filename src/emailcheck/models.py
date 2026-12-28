@@ -9,7 +9,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
-ForwardType = Literal["attachment", "inline", "none"]
+# "report_button": sent by the Outlook add-in, the original email itself.
+ForwardType = Literal["attachment", "inline", "none", "report_button"]
 
 
 @dataclass(frozen=True)

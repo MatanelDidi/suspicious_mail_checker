@@ -393,6 +393,175 @@ docker compose up -d --build                        # mailbox service + dashboar
 docker compose run --rm dashboard-user manager      # create a login
 ```
 
+## Phase 9: report button in Outlook
+
+Forwarding works everywhere, but an inline forward loses the original
+headers, and those are what show a forged sender. Phase 9 adds a
+**"דיווח על הודעה חשודה" button inside Outlook** that sends the reported
+email itself, with every original header, for a full analysis. The answer
+is the same Hebrew reply, by email. Forwarding keeps working.
+
+```
+Outlook (add-in)                 report API (report/)            mail service (phase 7)
+ getAsFileAsync: the whole  ──►  check the Entra ID token   ──►  same gate rules, same
+ message, original headers       allow-list, size, rate          analysis, Hebrew reply
+ + Entra ID token (NAA)          queue it, answer 202            by email, same storage
+ message moves to Junk Email
+```
+
+It is an Outlook
+[integrated spam-reporting add-in](https://learn.microsoft.com/office/dev/add-ins/outlook/spam-reporting):
+Outlook shows its own "Report" button and dialogs, and the add-in only gets
+the one message being reported (`ReadItem` permission). Outlook moves a
+reported message to Junk Email, where it disables its links; if the report
+fails, the message stays where it was.
+
+**Who is reporting.** The add-in's files are public (Outlook downloads
+them), so they cannot hold a secret. Instead the add-in gets a Microsoft
+Entra ID access token for the signed-in employee through
+[nested app authentication](https://learn.microsoft.com/office/dev/add-ins/develop/enable-nested-app-authentication-in-your-add-in),
+and the API refuses any report without a valid one
+([report/token.py](src/emailcheck/report/token.py)):
+
+- signed with RS256 by a key Microsoft publishes for **your** tenant (no
+  `none`, no HMAC); keys cached, unknown keys refetched at most every 5 minutes;
+- `iss` and `tid` are your tenant; `aud` is your app registration (Microsoft
+  says to reject any other audience); a v2.0 token, not expired;
+- carries the `Report.Submit` scope, so a token the app got for something
+  else does not work here.
+
+The reporter's address comes from the token, never from the request, and
+must be in `ALLOWED_SENDERS`. The verdict is mailed to that address, so a
+stolen token can at most make the service mail its owner.
+
+**Same rules as the mailbox.** The API checks the token, the allow-list, the
+size (25 MB of email) and the hourly limits, then puts the report in a small
+queue and answers at once. The mail service takes it from there with the
+same gate (allow-list again, duplicates, the hourly limits shared with
+forwarded mail), analysis, reply and storage. The API never opens, parses or
+follows anything in the email. A queued report is deleted once processed;
+from then on the 30-day retention applies.
+
+**The add-in files** are served by the API itself, generated from its
+settings: `manifest.xml`, the handler (with
+[MSAL.js](src/emailcheck/report/addin/vendor/README.md) bundled in,
+because classic Outlook loads only one file), icons and the
+`.well-known` file classic Outlook needs. There is no build step and no
+script from a third-party CDN; Office.js comes from Microsoft.
+
+**Where it works**, per Microsoft's documentation: Outlook on the web, new
+Outlook on Windows, classic Outlook on Windows (Version 2404 or later) and
+Outlook on Mac, with Microsoft 365 work accounts. Not on Android and iOS,
+and not for personal Outlook.com accounts. If an Outlook version lacks
+nested app authentication, the button says so and suggests forwarding.
+
+### Install, step by step
+
+You need: a Microsoft 365 business tenant, an admin who can register apps
+and grant consent (for example Cloud Application Administrator) and deploy
+add-ins (Exchange or Global Administrator), and the mail service from
+phase 7 already running.
+
+**1. A public HTTPS address for the API.** Outlook loads the add-in from it
+and sends reports to it, so it must be reachable from the internet with a
+valid certificate, at a stable name (it goes into the manifest and the app
+registration). The API listens on `127.0.0.1:8081`; put a TLS reverse proxy
+in front. With Caddy:
+
+```
+report.example.com {
+    request_body {
+        max_size 40MB
+    }
+    reverse_proxy 127.0.0.1:8081
+}
+```
+
+With nginx, as in phase 8 but with `proxy_pass http://127.0.0.1:8081;` and
+`client_max_body_size 40m;`. For a first test without a server, a tunnel
+(Cloudflare Tunnel, ngrok) to `127.0.0.1:8081` works, as long as its
+address does not change.
+
+**2. Register the app** in the [Microsoft Entra admin center](https://entra.microsoft.com):
+*Applications → App registrations → New registration*:
+- Name: `Suspicious email checker`
+- Supported account types: *Accounts in this organizational directory only*
+- Redirect URI: platform *Single-page application (SPA)*, value
+  `brk-multihub://report.example.com` (your host from step 1: no `https://`,
+  no path). This lets Outlook get tokens for the add-in.
+
+Select *Register*, then copy the **Application (client) ID** and the
+**Directory (tenant) ID** from the Overview page.
+
+**3. Expose the API scope.** In the same registration, *Expose an API*:
+- *Application ID URI → Add*, accept `api://<client-id>`, *Save*.
+- *Add a scope*: name `Report.Submit`, who can consent *Admins and users*,
+  display name and description such as "Report suspicious emails", state
+  *Enabled*.
+
+**4. Ask for v2.0 tokens.** *Manifest*: in the `api` section set
+`"requestedAccessTokenVersion": 2` and save. Single-tenant registrations
+get v1.0 tokens otherwise, and the API refuses those.
+
+**5. Grant consent once, for everyone.** *API permissions → Add a permission
+→ APIs my organization uses* (or *My APIs*) → this app → *Delegated* →
+`Report.Submit` → *Add permissions*, then *Grant admin consent for <your
+organization>*. The button cannot show a consent prompt, so without this
+step every report fails.
+
+**6. Configure and start the API.** In `.env` (see `.env.example`):
+
+```bash
+REPORT_PUBLIC_URL=https://report.example.com
+ENTRA_TENANT_ID=<Directory (tenant) ID>
+ENTRA_CLIENT_ID=<Application (client) ID>
+```
+
+`ALLOWED_SENDERS`, the `RATE_LIMIT_*` settings and `REPLY_FROM` are shared
+with the mail service. Then:
+
+```bash
+docker compose --profile report-button up -d --build   # API + mail service + dashboard
+docker compose logs -f report-api                       # why a report was refused
+```
+
+Check from outside that `https://report.example.com/addin/manifest.xml` and
+`https://report.example.com/.well-known/microsoft-officeaddins-allowed.json`
+load.
+
+**7. Get the manifest.** Download `https://report.example.com/addin/manifest.xml`.
+It is generated from your settings; do not edit it. Optionally check it with
+Microsoft's validator: `npx office-addin-manifest validate manifest.xml`.
+
+**8. Try it on your own mailbox first.** In Outlook on the web open
+<https://aka.ms/olksideload>, then *My add-ins → Custom Addins → Add a
+custom add-in → Add from File* and choose `manifest.xml`. Send yourself a
+test email (for example one of the files in `tests/fixtures`, as an
+attachment you then open), open it and use the report button. Expected:
+
+- Outlook's dialog, then "ההודעה נשלחה לבדיקה...", and the message moves
+  to Junk Email;
+- within one poll (`POLL_SECONDS`), a Hebrew reply that says "שדיווחתם
+  עליה";
+- in the dashboard, the email appears with "דווח בכפתור ב-Outlook (כותרות
+  מלאות)", and its headers analysis has run (not "not analyzed").
+
+**9. Deploy to the organization.** In the
+[Microsoft 365 admin center](https://admin.microsoft.com): *Settings →
+Integrated apps → Upload custom apps*, app type *Office Add-in*, upload
+`manifest.xml`, choose the users or groups, *Deploy*. It can take up to 72
+hours to appear for everyone. Remove the sideloaded copy from step 8 first.
+
+**If a report fails**, Outlook shows a Hebrew message with the reason and the
+forwarding address, and `docker compose logs report-api` shows why:
+- `token rejected: InvalidAudienceError` or `...IssuerError`: check steps 2–4
+  (client ID, tenant ID, v2.0 tokens);
+- `not an allowed sender`: the address in the token is the user's sign-in
+  name (UPN). Where that differs from the email address, list the domain
+  (`@example.com`) in `ALLOWED_SENDERS` and make sure the UPN receives mail;
+- nothing in the logs: the request never arrived. Check the public address,
+  the certificate and the proxy's body size limit.
+
 ## Usage
 
 Requires Python 3.12+. Runtime dependencies: `dnspython`, and `anthropic`
@@ -527,14 +696,20 @@ src/emailcheck/
     data.py    read-only queries over the results database
     demo.py    demo data from .eml files through the real service path
     templates/ Hebrew RTL pages (Jinja2, autoescaped)
+  report/
+    app.py       report API (Flask) + the add-in files it serves
+    token.py     Entra ID access-token verification
+    queue.py     SQLite queue from the API to the mail service
+    settings.py  the API's settings (no mail passwords)
+    addin/       manifest, handler, page, icons; vendor/ MSAL.js
   service/
     config.py  settings from the environment and .env
-    gate.py    who may submit: allow-list, sender authentication, loops, rate limit
+    gate.py    who may submit (forward or button): allow-list, sender authentication, loops, rate limit
     store.py   SQLite results, retention
     hebrew.py  every Hebrew sentence of the reply, by rule / signal / caveat id
     reply.py   the Hebrew reply (plain text + RTL HTML)
     mail.py    Mailbox (IMAP) and MailSender (SMTP) interfaces and clients
-    runner.py  the loop: fetch, gate, analyze, reply, store, purge
+    runner.py  the loop: queued reports and the mailbox → gate, analyze, reply, store, purge
   cli.py       `emailcheck parse | analyze | serve | purge | stats | dashboard | dashboard-user | demo-data`
 tests/
   fakes.py     FakeResolver, FakeDomainAge, FakeReputation, FakeFileReputation, FakeContentModel
@@ -550,4 +725,4 @@ tests/
 6. ✅ Rule engine → verdict
 7. ✅ Ingest (IMAP, allow-list, sender authentication, rate limit), Hebrew reply (SMTP), storage and 30-day retention
 8. ✅ Read-only manager dashboard (Hebrew, RTL, login, XSS-safe)
-9. Report button in the mail client (full original headers)
+9. ✅ Report button in Outlook (full original headers, Entra ID token)

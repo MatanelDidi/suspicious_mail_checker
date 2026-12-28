@@ -27,7 +27,12 @@ dependencies = ["dnspython>=2.7,<3", "anthropic>=2.25,<3"]
 # gunicorn: production WSGI server; Flask's own server is for development.
 # Checked 2026-12: 27.0.1 (Nov 2026), MIT, no dependencies. Unix only.
 dashboard = ["flask>=3.1,<4", "gunicorn>=23; sys_platform != 'win32'"]
-dev = ["pytest>=8", "emailcheck[dashboard]"]
+# The report-button API (phase 9) verifies Microsoft Entra ID access tokens
+# (RS256 signatures), which the standard library cannot do.
+# pyjwt: checked 2026-12: 2.15.1 (Sep 2026), repository active (Dec 2026), MIT.
+# cryptography (pyjwt[crypto]): 51.0.1 (Dec 2026), Apache-2.0 / BSD-3-Clause.
+report = ["emailcheck[dashboard]", "pyjwt[crypto]>=2.10,<3"]
+dev = ["pytest>=8", "emailcheck[dashboard,report]"]
 
 [project.scripts]
 emailcheck = "emailcheck.cli:main"
@@ -37,6 +42,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "emailcheck.dashboard" = ["templates/*.html", "static/*.css"]
+"emailcheck.report" = ["addin/*.html", "addin/*.js", "addin/*.xml", "addin/*.png", "addin/vendor/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

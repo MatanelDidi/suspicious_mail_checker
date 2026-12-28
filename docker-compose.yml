@@ -9,9 +9,11 @@ services:
     env_file: .env
     environment:
       DATABASE_PATH: /app/data/results.sqlite3
+      REPORT_QUEUE_PATH: /app/queue/reports.sqlite3
     volumes:
-      # Only the results database is writable and kept.
+      # Only the results database and the report queue are writable and kept.
       - checker-data:/app/data
+      - report-queue:/app/queue
     restart: unless-stopped
     # The input is hostile by definition: give the process as little as possible.
     read_only: true
@@ -54,6 +56,49 @@ services:
       - no-new-privileges:true
     user: "10001:10001"
 
+  # The Outlook report button (phase 9): the API and the add-in files.
+  # Off until configured:  docker compose --profile report-button up -d
+  # Published on the host's loopback only; Outlook reaches it through a TLS
+  # reverse proxy at REPORT_PUBLIC_URL (see README). It gets only the
+  # settings it needs: no mail passwords, no results database.
+  report-api:
+    build: .
+    profiles: ["report-button"]
+    entrypoint: ["gunicorn"]
+    command:
+      - "--bind=0.0.0.0:8081"   # inside the container; the host side is 127.0.0.1
+      - "--workers=2"
+      - "--timeout=60"
+      - "--access-logfile=-"
+      - "emailcheck.report.app:create_report_app_from_env()"
+    environment:
+      # Missing or invalid settings stop the API at start-up with a clear error.
+      REPORT_PUBLIC_URL: ${REPORT_PUBLIC_URL:-}
+      ENTRA_TENANT_ID: ${ENTRA_TENANT_ID:-}
+      ENTRA_CLIENT_ID: ${ENTRA_CLIENT_ID:-}
+      REPORT_API_SCOPE: ${REPORT_API_SCOPE:-Report.Submit}
+      REPORT_PROVIDER_NAME: ${REPORT_PROVIDER_NAME:-}
+      REPORT_MORE_INFO_URL: ${REPORT_MORE_INFO_URL:-}
+      ALLOWED_SENDERS: ${ALLOWED_SENDERS:-}
+      RATE_LIMIT_PER_SENDER_PER_HOUR: ${RATE_LIMIT_PER_SENDER_PER_HOUR:-20}
+      RATE_LIMIT_TOTAL_PER_HOUR: ${RATE_LIMIT_TOTAL_PER_HOUR:-200}
+      REPLY_FROM: ${REPLY_FROM:-}
+      IMAP_USER: ${IMAP_USER:-}   # the address only, as REPLY_FROM's default
+      REPORT_QUEUE_PATH: /app/queue/reports.sqlite3
+    ports:
+      - "127.0.0.1:8081:8081"
+    volumes:
+      - report-queue:/app/queue
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    user: "10001:10001"
+
   # One-off: create a dashboard login (asks for the password).
   dashboard-user:
     build: .
@@ -73,3 +118,4 @@ services:
 volumes:
   checker-data:
   dashboard-auth:
+  report-queue:

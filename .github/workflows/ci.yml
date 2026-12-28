@@ -54,3 +54,32 @@ jobs:
           docker run --rm -v "$PWD/tests/fixtures:/data:ro" emailcheck parse /data/hebrew.eml
           docker run --rm --network none -v "$PWD/tests/fixtures:/data:ro" \
             emailcheck analyze --offline /data/display_name_spoof.eml
+
+      # The report API as Compose runs it: gunicorn, read-only filesystem,
+      # unprivileged user, only the queue volume writable. Fake IDs: no
+      # token is checked, only that it starts, serves the add-in and refuses
+      # a report without a token.
+      - name: Smoke test, report API
+        run: |
+          docker run -d --name report-api -p 127.0.0.1:8081:8081 \
+            -e REPORT_PUBLIC_URL=https://report.example.com \
+            -e ENTRA_TENANT_ID=11111111-2222-3333-4444-555555555555 \
+            -e ENTRA_CLIENT_ID=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee \
+            -e ALLOWED_SENDERS=@example.com \
+            -e REPORT_QUEUE_PATH=/app/queue/reports.sqlite3 \
+            --mount type=volume,src=report-queue,dst=/app/queue \
+            --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
+            --user 10001:10001 --entrypoint gunicorn emailcheck \
+            --bind=0.0.0.0:8081 "emailcheck.report.app:create_report_app_from_env()"
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8081/addin/manifest.xml -o manifest.xml && break
+            sleep 1
+          done
+          grep -q 'ReportPhishingCommandSurface' manifest.xml
+          curl -sf http://127.0.0.1:8081/.well-known/microsoft-officeaddins-allowed.json
+          curl -sf http://127.0.0.1:8081/addin/spamreporting.js | head -c 60
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8081/api/report)" = 401
+
+      - name: Report API logs
+        if: always()
+        run: docker logs report-api || true

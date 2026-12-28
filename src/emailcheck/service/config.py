@@ -99,6 +99,8 @@ class ServiceConfig:
     delete_from_mailbox: bool
     # Shown at the end of every reply, e.g. "security@corp.example, ext. 1234".
     security_contact: str = ""
+    # Reports from the Outlook button (phase 9). Empty: the button is not used.
+    report_queue_path: str = ""
 
     @classmethod
     def from_env(cls) -> ServiceConfig:
@@ -131,6 +133,7 @@ class ServiceConfig:
             poll_seconds=_int("POLL_SECONDS", 60),
             delete_from_mailbox=_bool("DELETE_FROM_MAILBOX", True),
             security_contact=os.environ.get("SECURITY_CONTACT", "").strip(),
+            report_queue_path=os.environ.get("REPORT_QUEUE_PATH", "").strip(),
         )
         config.validate()
         return config

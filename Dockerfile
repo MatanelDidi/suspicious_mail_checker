@@ -7,11 +7,12 @@ WORKDIR /app
 
 # Run as an unprivileged user: the input is hostile by definition.
 RUN useradd --create-home --uid 10001 checker \
-    && mkdir -p /app/data /app/auth && chown checker:checker /app/data /app/auth
+    && mkdir -p /app/data /app/auth /app/queue \
+    && chown checker:checker /app/data /app/auth /app/queue
 
 COPY pyproject.toml README.md ./
 COPY src ./src
-RUN pip install --no-cache-dir ".[dashboard]"
+RUN pip install --no-cache-dir ".[dashboard,report]"
 
 USER checker
 
