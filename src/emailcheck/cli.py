@@ -2,7 +2,7 @@
 
     emailcheck parse message.eml              # find the forwarded original
     emailcheck parse --direct message.eml     # parse the file as-is
-    emailcheck analyze message.eml            # run the analyzers (uses DNS)
+    emailcheck analyze message.eml            # analyzers + verdict (uses DNS)
     emailcheck analyze --offline message.eml  # no network at all
 
 With CONTENT_MODEL=claude, analyze also sends the email's subject and
@@ -30,6 +30,7 @@ from emailcheck.intel.file_reputation import FileReputationSource
 from emailcheck.intel.reputation import UrlReputationSource
 from emailcheck.models import to_dict
 from emailcheck.parser import MAX_EMAIL_BYTES, parse_email
+from emailcheck.verdict import decide
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -47,7 +48,9 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parse_cmd.add_argument("--indent", type=int, default=2, help="JSON indent (default 2)")
 
-    analyze_cmd = commands.add_parser("analyze", help="analyze an .eml file and print signals")
+    analyze_cmd = commands.add_parser(
+        "analyze", help="analyze an .eml file and print the verdict and signals"
+    )
     analyze_cmd.add_argument("path", type=Path, help="path to an .eml file")
     analyze_cmd.add_argument(
         "--offline",
@@ -167,12 +170,14 @@ def main(argv: list[str] | None = None) -> int:
         )
         attachments = analyze_attachments(submission.original, reputation=_file_sources(args.offline))
         content = analyze_content(submission.original, model=model)
+        results = [headers, links, attachments, content]
         _write_json(
             {
+                "verdict": asdict(decide(results)),
                 "forward_type": submission.forward_type,
                 "forwarder": to_dict(submission.forwarder) if submission.forwarder else None,
                 "notes": submission.notes,
-                "results": [asdict(headers), asdict(links), asdict(attachments), asdict(content)],
+                "results": [asdict(r) for r in results],
             },
             args.indent,
         )

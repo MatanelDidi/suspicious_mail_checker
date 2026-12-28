@@ -9,7 +9,7 @@ analyzes it and replies with a reasoned verdict in Hebrew:
 It never says "safe": an email sent from a real but compromised account
 passes every technical check.
 
-> Status: **phase 5 of the roadmap**: parser and all four analyzers (headers and authentication, links and domains, attachments, content).
+> Status: **phase 6 of the roadmap**: parser, all four analyzers, and the rule engine that turns their signals into a verdict.
 
 ## Pipeline
 
@@ -202,6 +202,55 @@ Other points:
 - **Preheaders are normal.** Newsletters hide a short preview line; hidden
   text is reported only when it is long or contains the phrases above.
 
+## Phase 6: rule engine
+
+`decide(results)` in `verdict.py` turns the signals of all four analyzers
+into one of three verdicts, each with the rules that fired and the signals
+behind them. There is no "safe": the lowest verdict is
+`no_suspicious_signs`, always with a note that no check can prove an email
+safe.
+
+**Severity alone never makes an email malicious; combinations do.** A
+macro-enabled Word file is a high signal, yet companies send them. A macro
+file from a sender that fails DMARC has no innocent explanation.
+
+| Rule | Verdict | Fires on |
+|---|---|---|
+| `known_bad` | malicious | a threat-intelligence hit on a link or file hash |
+| `disguised_file` | malicious | `invoice.pdf.exe`, RTL-override names, a "PDF" that is a program |
+| `hidden_ai_instructions` | malicious | instructions for an AI hidden from the reader |
+| `credential_phishing` | malicious | a login request **and** a deceptive link, deceptive sender or new domain |
+| `mfa_code_theft` | malicious | a request for a verification code **and** any deception |
+| `payment_fraud` | malicious | a money request **and** a deceptive sender or diverted Reply-To |
+| `ceo_fraud_pattern` | malicious | money **and** urgency **and** secrecy, even from a real mailbox that passes authentication |
+| `risky_file_from_deceptive_sender` | malicious | a program, macro or HTML file **and** a deceptive sender or a password-protected archive |
+| `deceptive_link_from_deceptive_sender` | malicious | a disguised link **and** a deceptive sender |
+| `many_strong_signs` | malicious | three different high-severity signals |
+| `strong_sign` | suspicious | any high-severity signal |
+| `warning_sign` | suspicious | any medium-severity signal |
+| `several_weak_signs` | suspicious | three different low-severity signals |
+
+Design points:
+
+- **Every rule works without the model.** Model signals are inputs like
+  any other, never required. A test runs every fixture with a model that
+  reports nothing (as a prompt-injected model would) and checks that no
+  verdict drops.
+- **Sender DNS hygiene counts as weak.** A `+all` SPF record or
+  `p=none` DMARC describes the sender's domain, not this email.
+- **Caveats say what was not checked**: headers of an inline forward,
+  failed DNS lookups, a model that refused or failed.
+- **Each half of a combination is tested alone** and must stay at
+  "suspicious".
+
+Verdicts on the fixtures (offline, fake DNS):
+
+| Verdict | Fixtures |
+|---|---|
+| malicious | `html_links`, `forward_attachment`, `link_tricks`, `malware_attachments`, `ceo_fraud_he`, `prompt_injection` |
+| suspicious | `attachment` (macro file), `display_name_spoof`, `no_auth`, `hebrew`, `hebrew_inline_forward` (prize scam), `inline_forward` |
+| no suspicious signs | `plain` |
+
 ## Usage
 
 Requires Python 3.12+. Runtime dependencies: `dnspython`, and `anthropic`
@@ -214,7 +263,7 @@ pip install -e ".[dev]"
 
 emailcheck parse tests/fixtures/forward_attachment.eml
 emailcheck parse --direct tests/fixtures/html_links.eml   # skip forward detection
-emailcheck analyze tests/fixtures/display_name_spoof.eml  # signals (live DNS)
+emailcheck analyze tests/fixtures/display_name_spoof.eml  # verdict + signals (live DNS)
 emailcheck analyze --offline tests/fixtures/no_auth.eml   # no network at all
 PROTECTED_DOMAINS=contoso-bank.example emailcheck analyze --offline tests/fixtures/link_tricks.eml
 emailcheck analyze --offline tests/fixtures/malware_attachments.eml
@@ -293,6 +342,7 @@ src/emailcheck/
   forward.py   find the original inside a forward (attachment / inline)
   urls.py      URL extraction from text and HTML (strings only)
   signals.py   Signal and AnalyzerResult
+  verdict.py   the rule engine: signals → verdict, reasons, caveats
   analyzers/
     headers.py       the headers and authentication analyzer
     auth_results.py  Authentication-Results parsing and trust
@@ -328,5 +378,5 @@ tests/
 3. ✅ Links and domains analyzer
 4. ✅ Attachments analyzer
 5. ✅ Content analyzer (code checks + a model that returns structured fields only)
-6. Rule engine → verdict
+6. ✅ Rule engine → verdict
 7. Ingest (IMAP, allow-list, rate limit), Hebrew reply (SMTP), storage and 30-day retention

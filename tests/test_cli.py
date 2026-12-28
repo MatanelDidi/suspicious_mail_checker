@@ -54,7 +54,9 @@ def test_cli_analyze_offline_every_fixture(name, capsysbinary, monkeypatch):
     monkeypatch.setenv("INTERNAL_MAIL_HOSTS", "mx.fabrikam.example")
     code, out = _run(capsysbinary, ["analyze", "--offline", str(FIXTURES_DIR / name)])
     assert code == 0
-    headers, links, attachments, content = json.loads(out)["results"]
+    data = json.loads(out)
+    assert data["verdict"]["level"] in {"no_suspicious_signs", "suspicious", "malicious"}
+    headers, links, attachments, content = data["results"]
     assert headers["analyzer"] == "headers"
     assert links["analyzer"] == "links"
     assert links["status"] == "analyzed"
@@ -93,6 +95,16 @@ def test_cli_analyze_content_offline(capsysbinary, sandbox):
     assert code == 0
     content = json.loads(out)["results"][3]
     assert "content_hidden_prompt_injection" in {s["name"] for s in content["signals"]}
+
+
+def test_cli_analyze_prints_verdict_with_reasons(capsysbinary, sandbox):
+    code, out = _run(capsysbinary, ["analyze", "--offline", str(FIXTURES_DIR / "ceo_fraud_he.eml")])
+    assert code == 0
+    verdict = json.loads(out)["verdict"]
+    assert verdict["level"] == "malicious"
+    [reason] = [r for r in verdict["reasons"] if r["rule"] == "ceo_fraud_pattern"]
+    assert {"content_payment_request", "content_secrecy"} <= {s["name"] for s in reason["signals"]}
+    assert all(set(s) == {"name", "severity", "explanation"} for s in reason["signals"])
 
 
 def test_cli_unknown_content_model_is_an_error(capsys, monkeypatch, sandbox):

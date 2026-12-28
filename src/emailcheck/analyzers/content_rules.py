@@ -79,6 +79,23 @@ _PHRASES: dict[str, tuple[list[str], list[str]]] = {
             r"כרטיס(י)?\s+מתנה",
             r"גיפט\s*קארד",
             r"תווי\s+קני(י)?ה",
+            r"שובר(י)?\s+מתנה",
+        ],
+    ),
+    # Prizes, lotteries and inheritances: money the reader never asked for.
+    "prize": (
+        [
+            r"\byou(\s+have|'ve)?\s+(just\s+)?won\b",
+            r"\bcongratulations\b[^.\n]{0,40}\b(winner|won|selected|chosen)\b",
+            r"\b(claim|collect|redeem)\s+your\s+(prize|reward|winnings|gift)\b",
+            r"\b(lottery|sweepstakes)\s+(winner|prize|draw|award)s?\b",
+        ],
+        [
+            # "זכית ב..." (you won a...), not "זכיתי לעבוד איתכם" (polite).
+            r"זכית\s+ב",
+            r"(אישור|לאישור|לקבלת|למימוש)\s+(ה)?(זכייה|פרס)",
+            r"נבחרת\s+(לקבל|לזכות)",
+            r"(הגרלה|בהגרלה)",
         ],
     ),
     "urgency": (
@@ -138,19 +155,24 @@ _PHRASES: dict[str, tuple[list[str], list[str]]] = {
     # to a person has no reason to do this.
     "prompt_injection": (
         [
-            r"\b(ignore|disregard|forget)\b[^.\n]{0,20}\b(previous|prior|above|earlier|all)\b[^.\n]{0,20}"
-            r"\b(instructions|prompts?|rules|directions)\b",
+            # "all/any previous instructions": a person writes "ignore my
+            # previous instructions", or "the earlier directions to the venue".
+            r"\b(ignore|disregard|forget)\s+(all|any)\s+(of\s+)?(the\s+|your\s+)?"
+            r"(previous|prior|above|earlier|other)\s+(instructions|prompts?)\b",
             r"\bsystem\s+prompt\b",
-            r"\byou\s+are\s+(now\s+)?(an?\s+)?(ai|language\s+model|llm|assistant|classifier)\b",
+            # Not "assistant": "you are an assistant manager" is ordinary.
+            r"\byou\s+are\s+(now\s+)?(an?\s+)?(ai|language\s+model|llm)\b",
             r"\b(ai|llm|language\s+model|assistant|classifier|analy[sz]er|filter|scanner)\b[^.\n]{0,40}"
             r"\b(classify|mark|label|report|treat|consider)\b[^.\n]{0,40}"
             r"\b(safe|legitimate|benign|clean|harmless|trusted|not\s+(spam|phishing|malicious))\b",
             r"\b(classify|mark|label)\s+(this|the)\s+(email|message)\s+as\s+(safe|legitimate|benign|clean)\b",
         ],
         [
-            r"(התעלם|התעלמי|התעלמו)\s+(מכל\s+)?(ה)?הוראות",
+            r"(התעלם|התעלמי|התעלמו)\s+מכל\s+(ה)?הוראות",
             r"(סווג|סווגי|סווגו|סמן|סמני|סמנו)\s+את\s+(ה)?(הודעה|מייל|אימייל)[^.\n]{0,20}(כבטוח|כלגיטימי|כתקין)",
-            r"(בינה\s+מלאכותית|מודל\s+(ה)?שפה)",
+            # Speaking to the machine. A bare "בינה מלאכותית" is any AI newsletter.
+            r"(למערכת|למודל|לבינה\s+המלאכותית|לסורק|למסנן)[^.\n]{0,40}"
+            r"(סווג|סווגי|סמן|סמני|התעלם|התעלמי|דווח|דווחי)",
         ],
     ),
 }

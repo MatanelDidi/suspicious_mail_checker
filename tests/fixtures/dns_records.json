@@ -13,5 +13,17 @@
   "globex-payroll.example": {"status": "nxdomain"},
 
   "notify-secure.example": {"status": "ok", "records": ["v=spf1 +all"]},
-  "_dmarc.notify-secure.example": {"status": "ok", "records": ["v=DMARC1; p=none"]}
+  "_dmarc.notify-secure.example": {"status": "ok", "records": ["v=DMARC1; p=none"]},
+
+  "_comment_attackers": "Senders of the attack fixtures. Attackers often configure SPF and DMARC on their own domains, so these look normal.",
+  "fabrikam-invoices.example": {"status": "ok", "records": ["v=spf1 include:_spf.mailprovider.example -all"]},
+  "_dmarc.fabrikam-invoices.example": {"status": "no_records"},
+  "mail-hadugma.example": {"status": "ok", "records": ["v=spf1 include:_spf.mailprovider.example -all"]},
+  "_dmarc.mail-hadugma.example": {"status": "ok", "records": ["v=DMARC1; p=reject"]},
+  "bank-hadugma.example": {"status": "ok", "records": ["v=spf1 ip4:198.51.100.0/24 ~all"]},
+  "_dmarc.bank-hadugma.example": {"status": "ok", "records": ["v=DMARC1; p=quarantine"]},
+  "evil-login.example": {"status": "ok", "records": ["v=spf1 ip4:198.51.100.23 -all"]},
+  "_dmarc.evil-login.example": {"status": "ok", "records": ["v=DMARC1; p=none"]},
+  "mail-fabrikam-support.example": {"status": "ok", "records": ["v=spf1 include:_spf.mailprovider.example -all"]},
+  "_dmarc.mail-fabrikam-support.example": {"status": "ok", "records": ["v=DMARC1; p=none"]}
 }

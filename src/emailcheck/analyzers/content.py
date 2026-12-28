@@ -34,6 +34,7 @@ _PHRASE_SIGNALS: dict[str, tuple[str, Severity, str]] = {
     "mfa_code_request": ("content_mfa_code_request", "high", "asks the reader to pass on a verification code"),
     "payment_request": ("content_payment_request", "medium", "talks about a bank transfer or changed payment details"),
     "gift_cards": ("content_gift_cards", "low", "mentions gift cards"),
+    "prize": ("content_prize", "medium", "announces a prize or win the reader did not ask for"),
     "urgency": ("content_urgency", "low", "uses time pressure"),
     "threat": ("content_threat", "medium", "threatens a lockout, deletion or other penalty"),
     "secrecy": ("content_secrecy", "medium", "asks the reader to keep the matter secret"),
